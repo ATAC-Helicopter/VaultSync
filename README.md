@@ -1,16 +1,16 @@
 # Download stats for ATAC-Helicopter/VaultSync
 
-Captured at: `2026-11-29T11:50:42Z`
+Captured at: `2026-11-30T13:28:01Z`
 
 - Releases: **56**
 - Assets: **543**
-- Total asset downloads: **4748**
-- Change since previous snapshot: **+15**
+- Total asset downloads: **4764**
+- Change since previous snapshot: **+16**
 
 ## Highlights
 
-- Latest stable: **VaultSync 1.8.10 — Security & Reliability** with **157** downloads (+12)
-- Latest prerelease: **VaultSync 1.9.0 Beta 2 — Recovery Horizon** with **21** downloads (+3)
+- Latest stable: **VaultSync 1.8.10 — Security & Reliability** with **169** downloads (+12)
+- Latest prerelease: **VaultSync 1.9.0 Beta 2 — Recovery Horizon** with **23** downloads (+2)
 
 ## Top assets
 
@@ -33,15 +33,16 @@ Captured at: `2026-11-29T11:50:42Z`
 
 - Tag: `v1.9.0-beta.2`
 - Published: `2026-11-26T16:19:17Z`
-- Total downloads: **21**
-- Delta: **+3**
+- Total downloads: **23**
+- Delta: **+2**
 
 | Asset | Downloads | Delta | Size (bytes) |
 |---|---:|---:|---:|
-| VaultSync-1.9.0-beta.2-linux-x64.AppImage | 3 | +1 | 51614912 |
-| vaultsync-release-manifest.json | 3 | +1 | 6016 |
-| VaultSync-1.9.0-beta.2-macos-intel.dmg | 2 | +1 | 56648444 |
+| VaultSync-1.9.0-beta.2-linux-x64.AppImage | 4 | +1 | 51614912 |
+| vaultsync-release-manifest.json | 3 | 0 | 6016 |
+| VaultSync-1.9.0-beta.2-macos-intel.dmg | 2 | 0 | 56648444 |
 | vaultsync-patch-linux-x64.json | 2 | 0 | 94648 |
+| VaultSync-Setup-1.9.0-beta.2.exe | 2 | +1 | 64333179 |
 | VaultSync-1.9.0-beta.2-linux-arm64.deb | 1 | 0 | 38284410 |
 | VaultSync-1.9.0-beta.2-linux-arm64.tar.gz | 1 | 0 | 48909580 |
 | VaultSync-1.9.0-beta.2-linux-x64.deb | 1 | 0 | 70450804 |
@@ -52,7 +53,6 @@ Captured at: `2026-11-29T11:50:42Z`
 | vaultsync-patch-linux-x64.zip | 1 | 0 | 89181744 |
 | vaultsync-patch-windows.json | 1 | 0 | 57212 |
 | vaultsync-patch-windows.zip | 1 | 0 | 92175507 |
-| VaultSync-Setup-1.9.0-beta.2.exe | 1 | 0 | 64333179 |
 
 ### VaultSync 1.9.0 Beta 1 — Disk and Bootable Recovery (prerelease)
 
@@ -77,21 +77,21 @@ Captured at: `2026-11-29T11:50:42Z`
 
 - Tag: `v1.8.10`
 - Published: `2026-11-15T15:47:45Z`
-- Total downloads: **157**
+- Total downloads: **169**
 - Delta: **+12**
 
 | Asset | Downloads | Delta | Size (bytes) |
 |---|---:|---:|---:|
-| VaultSync-Setup-1.8.10.exe | 58 | +2 | 64741264 |
-| VaultSync-1.8.10-macos-apple-silicon.dmg | 21 | +2 | 54439586 |
+| VaultSync-Setup-1.8.10.exe | 63 | +5 | 64741264 |
+| VaultSync-1.8.10-macos-apple-silicon.dmg | 22 | +1 | 54439586 |
+| VaultSync-1.8.10-linux-x64.deb | 10 | +1 | 41325308 |
 | vaultsync-release-manifest.json | 10 | 0 | 7843 |
-| VaultSync-1.8.10-linux-x64.deb | 9 | +2 | 41325308 |
-| VaultSync-1.8.10-linux-x64.AppImage | 8 | +1 | 52520128 |
-| VaultSync-1.8.10-linux-x64.tar.gz | 8 | +2 | 52247574 |
-| VaultSync-1.8.10-macos-intel.dmg | 8 | +1 | 58405420 |
+| VaultSync-1.8.10-linux-x64.AppImage | 9 | +1 | 52520128 |
+| VaultSync-1.8.10-linux-x64.tar.gz | 9 | +1 | 52247574 |
+| VaultSync-1.8.10-macos-intel.dmg | 9 | +1 | 58405420 |
 | vaultsync-patch-windows.json | 7 | 0 | 57976 |
-| VaultSync-1.8.10-linux-arm64.deb | 4 | +1 | 38836960 |
-| VaultSync-1.8.10-linux-arm64.tar.gz | 4 | +1 | 49910649 |
+| VaultSync-1.8.10-linux-arm64.deb | 5 | +1 | 38836960 |
+| VaultSync-1.8.10-linux-arm64.tar.gz | 5 | +1 | 49910649 |
 | vaultsync-patch-macos-apple-silicon.json | 4 | 0 | 61159 |
 | vaultsync-patch-linux-x64.zip | 3 | 0 | 52459902 |
 | vaultsync-patch-windows.zip | 3 | 0 | 93024390 |
@@ -107,8 +107,8 @@ Captured at: `2026-11-29T11:50:42Z`
 
 - Tag: `v1.8.9`
 - Published: `2026-09-16T10:06:22Z`
-- Total downloads: **753**
-- Delta: **0**
+- Total downloads: **755**
+- Delta: **+2**
 
 | Asset | Downloads | Delta | Size (bytes) |
 |---|---:|---:|---:|
@@ -116,7 +116,7 @@ Captured at: `2026-11-29T11:50:42Z`
 | VaultSync-1.8.9-macos-intel.dmg | 110 | 0 | 58169854 |
 | vaultsync-patch-windows.json | 103 | 0 | 57975 |
 | VaultSync-1.8.9-macos-apple-silicon.dmg | 100 | 0 | 55235061 |
-| VaultSync-1.8.9-linux-x64.AppImage | 40 | 0 | 52630720 |
+| VaultSync-1.8.9-linux-x64.AppImage | 41 | +1 | 52630720 |
 | vaultsync-release-manifest.json | 31 | 0 | 7399 |
 | VaultSync-1.8.9-linux-x64.tar.gz | 30 | 0 | 52350407 |
 | VaultSync-1.8.9-linux-arm64.deb | 27 | 0 | 39075410 |
@@ -126,8 +126,8 @@ Captured at: `2026-11-29T11:50:42Z`
 | vaultsync-patch-macos-apple-silicon.zip | 16 | 0 | 48686145 |
 | vaultsync-patch-linux-x64.zip | 15 | 0 | 52566967 |
 | vaultsync-patch-windows.zip | 15 | 0 | 92462440 |
+| vaultsync-patch-linux-arm64.zip | 8 | +1 | 50238954 |
 | vaultsync-patch-linux-x64.json | 8 | 0 | 55016 |
-| vaultsync-patch-linux-arm64.zip | 7 | 0 | 50238954 |
 | vaultsync-patch-macos-apple-silicon.json | 7 | 0 | 61158 |
 | vaultsync-patch-macos-intel.json | 5 | 0 | 61155 |
 | vaultsync-patch-linux-arm64.json | 4 | 0 | 55021 |
