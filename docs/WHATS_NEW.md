@@ -1,5 +1,17 @@
 # What's New
 
+## [1.9.0-beta.3]
+
+- This build keeps future Linux AppImage updates available from the menu and at
+  login. Use the full Beta 3 download when replacing a Beta 2 AppImage started
+  from the old updater’s temporary directory.
+- The UI watchdog records stalls and recovery from a background thread.
+- Offline disk recovery retains the measured Linux ext4 and Windows NTFS
+  profiles. macOS desktop and file backups remain available.
+
+Updates from Beta 2 use patches where the upgrade path qualifies. The stable
+release remains **1.8.10**.
+
 ## [1.9.0-beta.2]
 
 - Offline recovery adds the measured Windows UEFI/GPT/NTFS profile with

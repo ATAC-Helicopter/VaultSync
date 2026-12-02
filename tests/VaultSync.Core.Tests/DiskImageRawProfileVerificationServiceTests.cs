@@ -35,6 +35,52 @@ public sealed class DiskImageRawProfileVerificationServiceTests
         return raw;
     }
 
+    internal static byte[] RawWithSecondPartitionType(Guid type)
+    {
+        const int sector = 512, tableLength = 128 * 128;
+        byte[] raw = Raw(sector);
+        int primaryHeader = sector, backupHeader = raw.Length - sector;
+        foreach (var (header, table) in new[] { (primaryHeader, 2 * sector), (backupHeader, backupHeader - tableLength) })
+        {
+            type.TryWriteBytes(raw.AsSpan(table + 128, 16));
+            BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(header + 88), Crc32(raw.AsSpan(table, tableLength)));
+            raw.AsSpan(header + 16, 4).Clear();
+            BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(header + 16), Crc32(raw.AsSpan(header, 92)));
+        }
+        return raw;
+    }
+
+    [Theory]
+    [InlineData("7c3457ef-0000-11aa-aa11-00306543ecac")]
+    [InlineData("69646961-6700-11aa-aa11-00306543ecac")]
+    [InlineData("52637672-7900-11aa-aa11-00306543ecac")]
+    public async Task AppleApfsLayoutRemainsInspectableButCannotEnterOfflineRestore(string type)
+    {
+        byte[] bytes = RawWithSecondPartitionType(Guid.Parse(type));
+        using var payload = new ObservedStream(bytes);
+        using var source = new MemoryStream(bytes, writable: false);
+        var inspection = await DiskImageGptInspectionService.InspectAsync(source, (ulong)bytes.Length, 512);
+        Assert.Equal(DiskImageGptInspectionState.LayoutInspected, inspection.State);
+        var origin = new DiskImageCaptureOrigin(Guid.NewGuid(), Guid.NewGuid(), 512,
+            DateTimeOffset.FromUnixTimeMilliseconds(1), "1.9.0", new string('a', 40), inspection.Layout!)
+            { SourceKind = DiskImageSourceKind.OfflineBlockDevice };
+        var encoded = DiskImageRawMetadataEncodingService.Encode(new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            1, origin, Convert.ToHexStringLower(SHA256.HashData(bytes))));
+        Assert.NotNull(encoded.Metadata);
+        using var metadata = new MemoryStream(encoded.Metadata, writable: false);
+        var result = await DiskImageRawProfileVerificationService.VerifyAsync(metadata, payload);
+        Assert.Equal(DiskImageRawProfileVerificationState.Unsupported, result.State);
+        Assert.Null(result.Image);
+        metadata.Position = 0;
+        var staging = await LinuxRawImageStagingService.StageAsync(metadata, payload,
+            _ => throw new InvalidOperationException("Restore must refuse before creating staging storage."),
+            DiskImageInspectionFixture.InspectAsync);
+        Assert.Equal(LinuxRawImageStagingState.Refused, staging.State);
+        Assert.Null(staging.Session);
+        Assert.Equal(0, payload.Reads);
+        Assert.False(payload.WasWritten);
+    }
+
     [Theory]
     [MemberData(nameof(Corpus))]
     public async Task PermanentIndependentCorpusRefusesBadImages(Fixture fixture)

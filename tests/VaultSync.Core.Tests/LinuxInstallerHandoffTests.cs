@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
+using VaultSync.UI.Services;
 using VaultSync.Core.Tests.TestSupport;
 using VaultSync.UI.ViewModels;
 using Xunit;
@@ -63,6 +65,64 @@ public sealed class LinuxInstallerHandoffTests
         Assert.Contains("kill -0", string.Join(" ", startInfo.ArgumentList));
         Assert.Contains("12345", startInfo.ArgumentList);
         Assert.Contains("/opt/vaultsync/VaultSync.UI", startInfo.ArgumentList);
+    }
+
+    [Fact]
+    public void AppImageFallbackInstallsTheVerifiedFileAndMigratesTheExistingLaunchers()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var root = new TempDirectory();
+        string home = root.Path;
+        string data = Path.Combine(home, "data with spaces");
+        string bin = Directory.CreateDirectory(Path.Combine(home, ".local", "bin")).FullName;
+        string application = Directory.CreateDirectory(Path.Combine(data, "io.github.atachelicopter.vaultsync")).FullName;
+        string legacy = Path.Combine(application, "VaultSync.UI");
+        string alias = Path.Combine(bin, "vaultsync");
+        File.WriteAllText(legacy, "old launch target");
+        File.CreateSymbolicLink(alias, legacy);
+        string source = Path.Combine(home, "update.download");
+        byte[] payload = "verified AppImage fixture"u8.ToArray();
+        File.WriteAllBytes(source, payload);
+
+        string installed = LinuxAppImageInstallation.Install(source, payload.Length,
+            Convert.ToHexString(SHA256.HashData(payload)), null, data, home);
+
+        Assert.Equal(Path.Combine(application, "VaultSync.AppImage"), installed);
+        Assert.Equal(payload, File.ReadAllBytes(installed));
+        Assert.True(File.GetUnixFileMode(installed).HasFlag(UnixFileMode.UserExecute));
+        Assert.True(File.Exists(legacy));
+        Assert.Equal(installed, File.ResolveLinkTarget(alias, false)?.FullName);
+        string desktop = File.ReadAllText(Path.Combine(data, "applications", "io.github.atachelicopter.vaultsync.desktop"));
+        Assert.Contains($"Exec=\"{installed}\" %U", desktop);
+    }
+
+    [Fact]
+    public void AppImageUpdateKeepsTheOldFileAfterVerificationFailureAndReusesItsPathOnSuccess()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var root = new TempDirectory();
+        string current = Path.Combine(root.Path, "Existing.AppImage");
+        string source = Path.Combine(root.Path, "update.download");
+        byte[] old = "running image"u8.ToArray();
+        byte[] update = "updated image"u8.ToArray();
+        File.WriteAllBytes(current, old);
+        File.WriteAllBytes(source, update);
+        string unrelatedDigest = Convert.ToHexString(SHA256.HashData(old));
+
+        Assert.Throws<InvalidDataException>(() =>
+        {
+            if (OperatingSystem.IsLinux())
+                LinuxAppImageInstallation.Install(source, update.Length, unrelatedDigest, current, root.Path, root.Path);
+        });
+        Assert.Equal(old, File.ReadAllBytes(current));
+        Assert.Equal(2, Directory.GetFiles(root.Path).Length);
+
+        string installed = LinuxAppImageInstallation.Install(source, update.Length,
+            Convert.ToHexString(SHA256.HashData(update)), current, root.Path, root.Path);
+
+        Assert.Equal(current, installed);
+        Assert.Equal(update, File.ReadAllBytes(current));
+        Assert.False(Directory.Exists(Path.Combine(root.Path, "applications")));
     }
 
     [Fact]

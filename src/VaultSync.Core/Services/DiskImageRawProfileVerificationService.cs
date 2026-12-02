@@ -84,6 +84,8 @@ public static class DiskImageRawProfileVerificationService
                 "raw.invalid-origin"));
         if (origin!.SourceKind != DiskImageSourceKind.OfflineBlockDevice)
             return (null, default, Refuse(DiskImageRawProfileVerificationState.Unsupported, "raw.block-origin-required"));
+        if (DiskImageGptInspectionService.ContainsAppleApfsPartition(origin.Layout))
+            return (null, Guid.Empty, Refuse(DiskImageRawProfileVerificationState.Unsupported, "raw.apfs-unsupported"));
         if (origin.Layout.Partitions.Any(p => p.EntryNumber > MaximumGptEntries))
             return (null, default, Refuse(DiskImageRawProfileVerificationState.Unsupported, "raw.gpt-entry-policy-limit"));
         // The generic verifier obtains the sole part ID from bound metadata, never a path.

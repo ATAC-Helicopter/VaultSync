@@ -2,7 +2,7 @@
 
 VaultSync uses GitHub Releases for update discovery and supports patch assets to avoid full-installer downloads on every update.
 
-The primary patch base for 1.9.0-beta.2 is the published 1.9.0-beta.1.
+The primary patch base for 1.9.0-beta.3 is the published 1.9.0-beta.2.
 Each platform and package layout requires its own installed upgrade and
 user-data-preservation check. Other installations use the full package.
 
