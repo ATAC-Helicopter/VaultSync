@@ -57,10 +57,24 @@ public sealed class AutoStartServiceTests
     }
 
     [Fact]
-    public void AppImageDesktopCommandEscapesSpacesAndDesktopFieldCodes()
+    public void AppImageDesktopCommandQuotesSpacesInOrdinaryPaths()
     {
-        Assert.Equal("\"/home/user/100%% tools/VaultSync.AppImage\"",
-            LinuxAppImageInstallation.DesktopExecutable("/home/user/100% tools/VaultSync.AppImage"));
+        Assert.Equal("\"/home/user/My tools/VaultSync.AppImage\"",
+            LinuxAppImageInstallation.DesktopExecutable("/home/user/My tools/VaultSync.AppImage"));
+    }
+
+    [Theory]
+    [InlineData("/home/user/100% tools/VaultSync.AppImage")]
+    [InlineData("/home/user/folder\\name/VaultSync.AppImage")]
+    [InlineData("/home/user/version=3%/VaultSync.AppImage")]
+    public void AppImageDesktopCommandPassesSpecialPathsAsData(string path)
+    {
+        string command = LinuxAppImageInstallation.DesktopExecutable(path);
+
+        Assert.StartsWith("/bin/sh -c ", command);
+        Assert.DoesNotContain(path, command);
+        string encoded = command[(command.LastIndexOf(' ') + 1)..];
+        Assert.Equal(path, System.Text.Encoding.UTF8.GetString(System.Convert.FromBase64String(encoded)));
     }
 
     [Theory]

@@ -910,13 +910,12 @@ namespace VaultSync.UI.ViewModels
         {
             IsInstallerDownloading = true;
             PatchStatusMessage = L("Update.Installer.Downloading", "Downloading installer...");
+            DirectoryInfo? downloadDirectory = null;
             string? temporaryDownloadPath = null;
+            bool keepInstaller = false;
 
             try
             {
-                string downloadDir = Path.Combine(Path.GetTempPath(), "VaultSync", "updates");
-                Directory.CreateDirectory(downloadDir);
-
                 string fileName = string.IsNullOrWhiteSpace(installerName)
                     ? Path.GetFileName(installerUrl.LocalPath)
                     : installerName;
@@ -925,9 +924,13 @@ namespace VaultSync.UI.ViewModels
                     fileName = "VaultSync-Installer";
                 }
 
-                string tempPath = Path.Combine(downloadDir, $"{fileName}.download");
+                if (Path.GetFileName(fileName) != fileName || fileName is "." or "..")
+                    throw new InvalidDataException("Installer name is not a file name.");
+
+                downloadDirectory = Directory.CreateTempSubdirectory("vaultsync-update-");
+                string tempPath = Path.Combine(downloadDirectory.FullName, $"{fileName}.download");
                 temporaryDownloadPath = tempPath;
-                string finalPath = Path.Combine(downloadDir, fileName);
+                string finalPath = Path.Combine(downloadDirectory.FullName, fileName);
 
                 using HttpResponseMessage response = await s_installerClient.GetAsync(installerUrl, HttpCompletionOption.ResponseHeadersRead);
                 response.EnsureSuccessStatusCode();
@@ -939,7 +942,7 @@ namespace VaultSync.UI.ViewModels
                     throw new InvalidDataException("Installer size does not match trusted release metadata.");
 
                 await using (Stream contentStream = await response.Content.ReadAsStreamAsync())
-                await using (var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                await using (var fileStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     await CopyToWithProgressAsync(
                         contentStream,
@@ -975,6 +978,7 @@ namespace VaultSync.UI.ViewModels
                     File.Copy(tempPath, finalPath, overwrite: true);
                     File.Delete(tempPath);
                     launchResult = await LaunchInstallerAsync(finalPath);
+                    keepInstaller = launchResult.Success;
                 }
                 if (!launchResult.Success)
                 {
@@ -1032,6 +1036,14 @@ namespace VaultSync.UI.ViewModels
             finally
             {
                 TryDeleteInstallerTemporaryDownload(temporaryDownloadPath);
+                if (downloadDirectory is not null && !keepInstaller)
+                {
+                    try { downloadDirectory.Delete(recursive: true); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        DiagnosticsLogger.RecordException("Installer staging could not be removed", ex);
+                    }
+                }
                 IsInstallerDownloading = false;
             }
         }

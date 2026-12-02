@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 
 namespace VaultSync.UI.Infrastructure;
 
@@ -7,7 +8,7 @@ internal sealed class UiHeartbeatMonitor(long startedAt)
 {
     private static readonly TimeSpan HangThreshold = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SampleInterval = TimeSpan.FromMinutes(15);
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private long _lastBeat = startedAt;
     private long _lastSample = startedAt;
     private bool _hangReported;
