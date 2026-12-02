@@ -58,7 +58,7 @@ def smoke(workspace, invoke=hdiutil, observe=diskutil):
         source, target = source_node.removeprefix("/dev/"), target_node.removeprefix("/dev/")
         source_entry = only([entry for entry in records(observe("list", "-plist", source), "AllDisksAndPartitions")
                              if entry.get("DeviceIdentifier") == source], "source-fixture-missing")
-        container = source_container(source, records(source_entry, "Partitions"), observe)
+        container = source_container(source, records(source_entry, "Partitions"), observe, virtual_fixture=True)
         reference = container["ContainerReference"]
         groups = only(records(observe("apfs", "listVolumeGroups", reference, "-plist"), "Containers"),
                       "source-fixture-group-container-missing")

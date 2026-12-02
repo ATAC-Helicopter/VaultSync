@@ -77,6 +77,8 @@ class MacosApfsInspectionTests(unittest.TestCase):
         cases = [
             (lambda d: d[INVENTORY]["AllDisksAndPartitions"].pop(), "target-not-external-physical"),
             (lambda d: d[SOURCE].update(Internal=True), "whole-external-media-required"),
+            (lambda d: d[CONTAINER]["Containers"][0].pop("Fusion"), "apfs-store-metadata-mismatch"),
+            (lambda d: d[CONTAINER]["Containers"][0].pop("DesignatedPhysicalStore"), "apfs-store-metadata-mismatch"),
             (lambda d: d[TARGET].update(Content="GUID_partition_scheme"), "blank-writable-target-required"),
             (lambda d: d[TARGET].update(DeviceBlockSize=4096), "media-geometry-mismatch"),
             (lambda d: d[BOOT].clear(), "running-system-container-unknown"),
