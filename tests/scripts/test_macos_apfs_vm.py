@@ -58,6 +58,19 @@ class MacosApfsVmSmokeTests(unittest.TestCase):
         self.assertEqual(["/dev/disk5", "/dev/disk4"], self.detached)
         self.assertIn("/unrelated/image.dmg", self.attached)
 
+    def test_virtual_image_can_omit_physical_store_metadata(self):
+        container = self.data[CONTAINER]["Containers"][0]
+        del container["Fusion"]
+        del container["DesignatedPhysicalStore"]
+        result = smoke(self.work, self.invoke, self.observe)
+        self.assertEqual("vm-apfs-observed", result["state"])
+
+    def test_virtual_fixture_refuses_metadata_that_conflicts_with_the_observed_store(self):
+        self.data[CONTAINER]["Containers"][0]["DesignatedPhysicalStore"] = "disk6s2"
+        with self.assertRaisesRegex(Refused, "apfs-store-metadata-mismatch"):
+            smoke(self.work, self.invoke, self.observe)
+        self.assertEqual(["/dev/disk5", "/dev/disk4"], self.detached)
+
     def test_refusal_still_detaches_both_owned_images(self):
         self.data[GROUP]["Containers"][0]["VolumeGroups"] = [{"Volumes": []}]
         with self.assertRaisesRegex(Refused, "unexpected-system-group-on-data-fixture"):

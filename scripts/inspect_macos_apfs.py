@@ -70,7 +70,7 @@ def whole_media(disk, observe):
     return value, size, sector
 
 
-def source_container(source, partitions, observe):
+def source_container(source, partitions, observe, *, virtual_fixture=False):
     require(all(item.get("Content") in ("EFI", "Apple_APFS") for item in partitions)
             and sum(item.get("Content") == "EFI" for item in partitions) <= 1,
             "unexpected-source-partitions")
@@ -85,9 +85,13 @@ def source_container(source, partitions, observe):
                              for record in records(item, "PhysicalStores"))],
                      "single-apfs-container-required")
     stores = records(container, "PhysicalStores")
-    require(container.get("Fusion") is False and len(stores) == 1
-            and stores[0].get("DeviceIdentifier") == store
-            and container.get("DesignatedPhysicalStore") == store, "single-apfs-store-required")
+    require(len(stores) == 1 and stores[0].get("DeviceIdentifier") == store,
+            "single-apfs-store-required")
+    # Read-only virtual fixtures need topology evidence. The physical preflight
+    # additionally requires diskutil to report both fields explicitly.
+    require(container.get("Fusion", False if virtual_fixture else None) is False
+            and container.get("DesignatedPhysicalStore", store if virtual_fixture else None) == store,
+            "apfs-store-metadata-mismatch")
     require(isinstance(container.get("ContainerReference"), str)
             and WHOLE.fullmatch(container["ContainerReference"])
             and container["ContainerReference"] != source, "invalid-container-identity")
