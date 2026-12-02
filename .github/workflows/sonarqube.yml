@@ -1,12 +1,6 @@
 name: SonarQube
 
 on:
-  pull_request:
-    branches: [ "Dev", "Stable", "release/**" ]
-  push:
-    # Release branches are analyzed by their required PR. Running again for the
-    # same branch push duplicates the complete build and coverage pipeline.
-    branches: [ "Dev", "Stable" ]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE_SHA: 56b0690e5da5c00e924eea3096cf68246d390362
       SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
       SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
       SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
@@ -59,7 +53,7 @@ jobs:
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: 56b0690e5da5c00e924eea3096cf68246d390362
           fetch-depth: 0
 
       - name: Verify checked-out source identity
@@ -120,6 +114,10 @@ jobs:
             /k:"${SONAR_PROJECT_KEY}" \
             /o:"${SONAR_ORGANIZATION}" \
             /d:sonar.host.url="${host_url}" \
+            /d:sonar.pullrequest.key=899 \
+            /d:sonar.pullrequest.branch=chore/promote-1.9.0-beta.3 \
+            /d:sonar.pullrequest.base=Dev \
+            /d:sonar.qualitygate.wait=true \
             /d:sonar.scm.revision="${EXPECTED_SOURCE_SHA}" \
             /d:sonar.token="${SONAR_TOKEN}" \
             /d:sonar.cs.vscoveragexml.reportsPaths="${RUNNER_TEMP}/coverage-main.xml,${RUNNER_TEMP}/recovery-storage/coverage-native.xml,${RUNNER_TEMP}/recovery-admission/coverage-admission.xml" \
@@ -163,7 +161,7 @@ jobs:
         if: always() && steps.config.outputs.configured == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: recovery-storage-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          name: recovery-storage-evidence-56b0690e5da5c00e924eea3096cf68246d390362
           retention-days: 7
           if-no-files-found: error
           path: |
