@@ -1,5 +1,7 @@
 using System.IO;
+using VaultSync.Core.Tests.TestSupport;
 using VaultSync.UI.Infrastructure;
+using VaultSync.UI.Services;
 using Xunit;
 
 namespace VaultSync.Core.Tests;
@@ -41,6 +43,24 @@ public sealed class AutoStartServiceTests
         Assert.True(startInfo.RedirectStandardError);
         Assert.False(startInfo.UseShellExecute);
         Assert.True(startInfo.CreateNoWindow);
+    }
+
+    [Fact]
+    public void AppImageDownloadInTemporaryStorageIsNotUsedForAutostart()
+    {
+        using var root = new TempDirectory();
+        string download = Path.Combine(root.Path, "VaultSync.AppImage");
+        File.WriteAllBytes(download, "\u007fELF\0\0\0\0AI\u0002"u8.ToArray());
+        string mount = Path.Combine(root.Path, ".mount_VaultSync");
+        Assert.True(LinuxAppImageInstallation.IsTemporary(mount));
+        Assert.Null(LinuxAppImageInstallation.ResolveImage(download, mount, Path.Combine(mount, "usr", "bin")));
+    }
+
+    [Fact]
+    public void AppImageDesktopCommandEscapesSpacesAndDesktopFieldCodes()
+    {
+        Assert.Equal("\"/home/user/100%% tools/VaultSync.AppImage\"",
+            LinuxAppImageInstallation.DesktopExecutable("/home/user/100% tools/VaultSync.AppImage"));
     }
 
     [Theory]
