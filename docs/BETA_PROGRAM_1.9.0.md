@@ -72,6 +72,99 @@ Boot are not added implicitly. macOS/APFS remains excluded until its own engine,
 privilege, boot and recovery contracts and measurements are complete. In
 particular, no current Linux worker is claimed to support Apple Silicon recovery.
 
+## Beta 3 preparation — 2026-11-28
+
+Beta 3 is planned as the final beta. Its preparation retains the Linux ext4 and
+Windows NTFS gates and exercises the upgrade from the released Beta 2 DMG on
+both macOS architectures when patch assets are disabled. When macOS patches are
+enabled, each architecture must qualify the patch against the same predecessor.
+Use the full DMG for a path without patch qualification.
+
+macOS desktop and file backups remain in scope. System recovery stays blocked
+on a reviewed APFS engine, offline boot and privileges contract, followed by
+source-bound capture, restore, refusal, cancellation and target-only boot
+evidence for every advertised Mac profile. Native installer and updater
+evidence must match the selected Beta 3 source and packages.
+
+The Linux x64 capture and restore paths refuse recognized Apple APFS, iBoot
+System Container and APFS Recovery GPT entries. The read-only GPT inspector can
+still report those entries. Qualification of a Mac profile requires a separate
+native path that can acquire a consistent APFS source, restore the volume group
+and recover its boot state. Record the hardware family (Intel, Intel with T2
+or Apple Silicon), macOS version, storage and encryption policy of the first
+measured profile. Capture and restore fixtures must prove the source and target
+identities and preserve source isolation. Record a successful boot from the
+restored system independently of byte or file verification.
+
+The first lab preflight is `scripts/inspect_macos_apfs.py`. From a separate
+running macOS installation, pass the whole-disk identifiers of an external
+unmounted APFS fixture and a blank external fixture of matching capacity and
+logical sector size. The probe runs only read-only `diskutil` observations:
+
+```sh
+python3 scripts/inspect_macos_apfs.py --source disk4 --target disk5
+```
+
+The identifiers above are examples. The probe requires one unencrypted APFS
+physical store with one System/Data volume group and the APFS Preboot and
+Recovery volumes. It refuses mounted or unknown sources, the running system,
+ambiguous identities and unsupported or nonempty targets. Output is a coarse
+JSON observation without disk identifiers, names or UUIDs. It records neither
+write authority nor an independent boot. The parser and refusal paths have
+synthetic fixture coverage. Native observation, the capture/restore adapter
+and restored-system boot evidence remain separate gates.
+
+The hosted macOS CI VM runs `scripts/smoke_macos_apfs_vm.py` for native
+observation against two newly created image files. It attaches both without
+mounting and in read-only mode. It checks the APFS container and volume-group
+responses, verifies the physical-only preflight refuses virtual images and
+detaches only image devices belonging to the run. It exercises a data-only
+APFS fixture and a blank image. A positive system recovery test still requires a
+dedicated macOS guest with a disposable system source and target, including a
+boot from the restored target.
+
+On 2026-11-30 the smoke passed in a local Intel QEMU guest running macOS
+15.8.3 (24H241). The guest observed the data-only APFS container, reported no
+system volume group, refused both virtual images in the physical-source
+preflight and detached the test images. A locally built QA app also opened
+on this guest and displayed the usage notice and Disk Recovery page.
+This provides native command and desktop evidence for the virtual lab only.
+
+The same Intel guest also completed a full 64 GiB disk round trip using
+`qemu-img`. After a clean shutdown, both logical disk comparisons passed:
+source to capture and capture to restored target. A separate VM with fresh
+firmware variables and OpenCore booted the independent restored disk with the
+source and installer detached and guest networking disabled. Login succeeded,
+the marker and VaultSync executable SHA-256 matched, and macOS verified both
+APFS System and Data volumes with exit code 0. The restored VaultSync QA
+application opened and responded to navigation. This evidence covers the
+QEMU laboratory workflow. Qualification of the product recovery adapter
+and Mac hardware profiles remains open.
+
+### Apple Silicon VM round trip
+
+Use a dedicated Apple Silicon macOS host and a disposable, cleanly shut down
+Tart guest with a standalone raw disk. The source and restored guest use
+separate Tart homes. Add a known marker and the arm64 QA app before shutting
+down the source, and record the two SHA-256 values independently. The
+[lab preparation script](../scripts/prepare_macos_arm64_roundtrip.py) exports
+the guest, imports it into a new Tart home, and compares the raw disk,
+auxiliary boot storage and platform configuration before boot:
+
+```sh
+python3 scripts/prepare_macos_arm64_roundtrip.py \
+  --source-home /path/to/source-tart --source vaultsync-lab-sequoia \
+  --output /path/to/new-roundtrip
+```
+
+The receipt covers read-back only. With the source still shut down, start
+`restored-arm64` from `new-roundtrip/restored-tart` in the isolated lab.
+Record the actual arm64 login, verify the APFS System and Data volumes and
+compare the marker and app hashes before launching VaultSync for a UI check.
+Keep the receipt from preparation separate from the native boot and application
+evidence. This lab does not exercise a VaultSync recovery adapter or physical
+Mac hardware.
+
 ## What must work before the first disk beta
 
 Beta 1 must deliver the actual Linux user workflow: acquire an eligible offline

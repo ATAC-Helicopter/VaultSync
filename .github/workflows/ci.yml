@@ -137,3 +137,6 @@ jobs:
 
       - name: Test
         run: dotnet test tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj --configuration Release --no-restore -warnaserror -p:UseSharedCompilation=false
+
+      - name: Observe disposable APFS images in the macOS VM
+        run: python3 scripts/smoke_macos_apfs_vm.py
