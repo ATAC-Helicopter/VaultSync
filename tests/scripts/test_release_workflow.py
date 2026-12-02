@@ -17,10 +17,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
             "macos": ["macos-latest", "macos-15-intel"],
             "linux": ["ubuntu-latest", "ubuntu-24.04-arm"],
         }
-        for target, flags in itertools.product(("1.9.0-beta.1", "1.9.0-beta.2"),
+        for target, flags in itertools.product(("1.9.0-beta.1", "1.9.0-beta.2", "1.9.0-beta.3"),
                                                 itertools.product((False, True), repeat=len(runners))):
             with self.subTest(target=target, flags=flags):
-                macos_dmg = target == "1.9.0-beta.2" and not flags[1]
+                macos_dmg = target in ("1.9.0-beta.2", "1.9.0-beta.3") and not flags[1]
                 result = subprocess.run(
                     ["bash", "-e", "-c", match.group(0) + '\nprintf "%s" "$updater_matrix"'],
                     env={**os.environ, "target": target, **{f"INCLUDE_{name.upper()}_PATCHES": json.dumps(enabled)
@@ -35,7 +35,21 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 self.assertEqual({"include": expected}, json.loads(result.stdout))
         job = workflow.split("  updater-qualification:\n", 1)[1].split("  release-manifest:\n", 1)[0]
         self.assertIn("inputs.include_windows_patches || inputs.include_macos_patches || inputs.include_linux_patches", job)
+        self.assertIn("inputs.target_version == '1.9.0-beta.3'", job)
         self.assertIn("name: ${{ matrix.artifact }}", job)
+
+    def test_beta3_retains_linux_and_windows_recovery_gate(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/release-assets.yml").read_text()
+        match = re.search(r'if \[\[ "\$target" == 1\.9\.0-beta\.2.*?\n\s+fi', workflow, re.S)
+        self.assertIsNotNone(match)
+        result = subprocess.run(
+            ["bash", "-ec", "python3() { printf '%s\\n' \"$*\"; };\n" + match.group(0)],
+            env={**os.environ, "target": "1.9.0-beta.3"}, capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(
+            "scripts/disk_support.py check --require-source-os linux --require-source-os windows",
+            result.stdout.strip(),
+        )
 
     def test_final_drafts_require_authorized_source_and_preserve_stable_provenance(self):
         workflow = (Path(__file__).resolve().parents[2] /

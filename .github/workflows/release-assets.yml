@@ -195,7 +195,7 @@ jobs:
               echo "Beta target_version must include a prerelease suffix (example: 1.7.x-beta.N)."
               exit 1
             fi
-            if [[ "$target" == 1.9.0-beta.2 ]]; then
+            if [[ "$target" == 1.9.0-beta.2 || "$target" == 1.9.0-beta.3 ]]; then
               python3 scripts/disk_support.py check --require-source-os linux --require-source-os windows
             elif [[ "$target" == 1.9.0-* ]]; then
               python3 scripts/disk_support.py check --require-qualified
@@ -235,7 +235,7 @@ jobs:
             --arg target "$target" '
               {include: [
                 (if $windows then {os: "windows-latest", artifact: "windows-release-assets"} else empty end),
-                (if $macos or $target == "1.9.0-beta.2" then
+                (if $macos or $target == "1.9.0-beta.2" or $target == "1.9.0-beta.3" then
                    ("macos-latest", "macos-15-intel") | {os: ., artifact: "macos-release-assets"}
                      + (if $macos then {} else {dmg: true} end)
                  else empty end),
@@ -928,7 +928,7 @@ jobs:
   updater-qualification:
     name: Executable updater qualification (${{ matrix.os }})
     needs: [validate, windows, macos, linux]
-    if: ${{ !inputs.prepare_draft_from_run && (inputs.include_windows_patches || inputs.include_macos_patches || inputs.include_linux_patches || inputs.target_version == '1.9.0-beta.2') }}
+    if: ${{ !inputs.prepare_draft_from_run && (inputs.include_windows_patches || inputs.include_macos_patches || inputs.include_linux_patches || inputs.target_version == '1.9.0-beta.2' || inputs.target_version == '1.9.0-beta.3') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.validate.outputs.updater_matrix) }}

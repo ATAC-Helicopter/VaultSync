@@ -1,5 +1,15 @@
 # What's New
 
+## [1.9.0-beta.3]
+
+- Linux AppImage updates stay available from the application menu and at login.
+- The UI watchdog records stalls and recovery from a background thread.
+- Offline disk recovery retains the measured Linux ext4 and Windows NTFS
+  profiles. macOS desktop and file backups remain available.
+
+Updates from Beta 2 use patches where the upgrade path qualifies. The stable
+release remains **1.8.10**.
+
 ## [1.9.0-beta.2]
 
 - Offline recovery adds the measured Windows UEFI/GPT/NTFS profile with
