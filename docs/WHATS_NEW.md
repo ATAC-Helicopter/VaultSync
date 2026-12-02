@@ -2,7 +2,9 @@
 
 ## [1.9.0-beta.3]
 
-- Linux AppImage updates stay available from the application menu and at login.
+- This build keeps future Linux AppImage updates available from the menu and at
+  login. Use the full Beta 3 download when replacing a Beta 2 AppImage started
+  from the old updater’s temporary directory.
 - The UI watchdog records stalls and recovery from a background thread.
 - Offline disk recovery retains the measured Linux ext4 and Windows NTFS
   profiles. macOS desktop and file backups remain available.

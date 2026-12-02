@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.Versioning;
+using System.Text;
 
 namespace VaultSync.UI.Services;
 
@@ -33,9 +34,10 @@ internal static class LinuxAppImageInstallation
             ? backingFile : null;
     }
 
+    // Reject temporary and session-scoped roots. These paths are used only for comparison.
     internal static bool IsTemporary(string path) =>
-        IsWithin(path, Path.GetTempPath()) || IsWithin(path, "/tmp") ||
-        IsWithin(path, "/var/tmp") || IsWithin(path, "/dev/shm") || IsWithin(path, "/run/user");
+        IsWithin(path, Path.GetTempPath()) || IsWithin(path, "/tmp") || // NOSONAR
+        IsWithin(path, "/var/tmp") || IsWithin(path, "/dev/shm") || IsWithin(path, "/run/user"); // NOSONAR
 
     private static bool IsWithin(string path, string directory)
     {
@@ -119,7 +121,21 @@ internal static class LinuxAppImageInstallation
         if (path.IndexOfAny(['\r', '\n']) >= 0)
             throw new ArgumentException("AppImage path cannot contain a line break.", nameof(path));
 
-        string escaped = path.Replace("\\", @"\\\\").Replace("\"", "\\\\\"")
+        if (path.IndexOfAny(['%', '\\', '=']) < 0)
+            return QuoteDesktopArgument(path);
+
+        // GIO probes the executable before expanding field codes, and systemd can reinterpret
+        // backslashes there. Pass the path as data to a fixed command with a portable executable.
+        const string launch = """
+            image=$(printf '%s' "$1" | /usr/bin/base64 -d) || exit; shift; exec "$image" "$@"
+            """;
+        string encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(path));
+        return $"/bin/sh -c {QuoteDesktopArgument(launch)} sh {encoded}";
+    }
+
+    private static string QuoteDesktopArgument(string value)
+    {
+        string escaped = value.Replace("\\", @"\\\\").Replace("\"", @"\\" + '"')
             .Replace("$", @"\\$").Replace("`", @"\\`").Replace("%", "%%");
         return $"\"{escaped}\"";
     }
