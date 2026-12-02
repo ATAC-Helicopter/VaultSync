@@ -77,6 +77,19 @@ public sealed class AutoStartServiceTests
         Assert.Equal(path, System.Text.Encoding.UTF8.GetString(System.Convert.FromBase64String(encoded)));
     }
 
+    [Fact]
+    public void AppImageAutostartKeepsSystemdFromRescanningShellEscapes()
+    {
+        string command = LinuxAppImageInstallation.DesktopExecutable("/home/user/50% John's tools/VaultSync.AppImage", forAutostart: true);
+
+        Assert.StartsWith("/bin/sh -c \"echo ", command);
+        Assert.DoesNotContain('\\', command);
+        Assert.DoesNotContain('$', command);
+        string encoded = command.Split(' ')[3];
+        Assert.Equal("exec '/home/user/50% John'\\''s tools/VaultSync.AppImage'\n",
+            System.Text.Encoding.UTF8.GetString(System.Convert.FromBase64String(encoded)));
+    }
+
     [Theory]
     [InlineData("/Users/test/source/VaultSync/src/VaultSync.UI/bin/Debug/net10.0/")]
     [InlineData("C:\\source\\VaultSync\\src\\VaultSync.UI\\bin\\Release\\net10.0\\publish")]

@@ -349,7 +349,7 @@ namespace VaultSync.UI.Infrastructure
             string execLine;
             if (image is not null)
             {
-                execLine = LinuxAppImageInstallation.DesktopExecutable(image);
+                execLine = LinuxAppImageInstallation.DesktopExecutable(image, forAutostart: true);
             }
             else
             {
