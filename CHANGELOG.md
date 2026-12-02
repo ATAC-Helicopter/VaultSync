@@ -7,7 +7,18 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 
 ## [Unreleased]
 
-**Target version:** `1.9.0-beta.2`. Development work remains subject to its release gates.
+**Target version:** `1.9.0-beta.3`. Development work remains subject to its release gates.
+
+### Changed
+
+- [VS-1998] Record interface stalls and recovery outside the UI thread.
+- [VS-1909] Refuse Apple APFS partitions in offline Linux capture and raw recovery.
+
+### Fixed
+
+- [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
+
+## [1.9.0-beta.2] - 2026-11-26
 
 ### Added
 
@@ -1708,4 +1719,5 @@ See the [release contract](docs/RELEASE_1.9.0.md) and [development ledger](docs/
 [0.4.0]: https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/release-evidence/changelog-history-before-standard-2026-10-04.md#040---2025-10-19
 [0.3.0]: https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/release-evidence/changelog-history-before-standard-2026-10-04.md#030---2025-10-17
 [0.1.0]: https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/release-evidence/changelog-history-before-standard-2026-10-04.md#010---2025-10-15
+[1.9.0-beta.2]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.9.0-beta.2
 [1.8.10]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.8.10

@@ -107,6 +107,8 @@ public static class LinuxRawImageCaptureService
             var layout = await InspectLayoutAsync(sourceView, logicalSectorBytes, inspectLayout, cancellationToken).ConfigureAwait(false);
             if (layout is null)
                 return Result(LinuxRawImageCaptureState.Refused, "raw-capture.source-layout-refused");
+            if (DiskImageGptInspectionService.ContainsAppleApfsPartition(layout))
+                return Result(LinuxRawImageCaptureState.Unsupported, "raw-capture.apfs-unsupported");
             var origin = new DiskImageCaptureOrigin(request.SourceId, observationId, physicalSectorBytes,
                 DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
                 request.ToolVersion, request.ToolSourceCommit, layout)

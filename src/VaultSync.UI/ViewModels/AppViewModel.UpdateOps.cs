@@ -960,13 +960,22 @@ namespace VaultSync.UI.ViewModels
                 if (!InstallerIntegrityVerifier.Verify(tempPath, expectedSize, expectedSha256))
                     throw new InvalidDataException("Installer failed its SHA-256 integrity check.");
 
-                File.Copy(tempPath, finalPath, overwrite: true);
-                File.Delete(tempPath);
-                EnsureInstallerLaunchPermissions(finalPath);
-
                 PatchStatusMessage = L("Update.Installer.Launching", "Launching installer...");
-
-                InstallerLaunchResult launchResult = await LaunchInstallerAsync(finalPath);
+                InstallerLaunchResult launchResult;
+                if (OperatingSystem.IsLinux() && finalPath.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase))
+                {
+                    string installed = LinuxAppImageInstallation.Install(tempPath, expectedSize, expectedSha256,
+                        LinuxAppImageInstallation.CurrentImage(),
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify));
+                    launchResult = new InstallerLaunchResult(true, true, true, true, installed);
+                }
+                else
+                {
+                    File.Copy(tempPath, finalPath, overwrite: true);
+                    File.Delete(tempPath);
+                    launchResult = await LaunchInstallerAsync(finalPath);
+                }
                 if (!launchResult.Success)
                 {
                     PatchStatusMessage = L("Update.Installer.LaunchFailed", "Installer downloaded but could not be started.");
@@ -1057,11 +1066,6 @@ namespace VaultSync.UI.ViewModels
             if (OperatingSystem.IsLinux() && installerPath.EndsWith(".deb", StringComparison.OrdinalIgnoreCase))
             {
                 return await RunDebianPackageInstallAsync(installerPath).ConfigureAwait(true);
-            }
-
-            if (OperatingSystem.IsLinux() && installerPath.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase))
-            {
-                return new InstallerLaunchResult(true, false, true, true, installerPath);
             }
 
             try
@@ -1190,6 +1194,8 @@ namespace VaultSync.UI.ViewModels
             };
             psi.ArgumentList.Add("-c");
             psi.ArgumentList.Add("while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec \"$2\"");
+            foreach (string variable in new[] { "APPIMAGE", "APPDIR", "OWD", "ARGV0" })
+                psi.Environment.Remove(variable);
             psi.ArgumentList.Add("vaultsync-relaunch");
             psi.ArgumentList.Add(currentProcessId.ToString(CultureInfo.InvariantCulture));
             psi.ArgumentList.Add(executablePath);
@@ -1279,25 +1285,6 @@ namespace VaultSync.UI.ViewModels
             return string.Equals(value, "1", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static void EnsureInstallerLaunchPermissions(string installerPath)
-        {
-            if (!OperatingSystem.IsLinux() || !installerPath.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase))
-                return;
-
-            try
-            {
-                File.SetUnixFileMode(
-                    installerPath,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
-                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-            }
-            catch (Exception ex)
-            {
-                DiagnosticsLogger.Record($"AppImage permission update failed: {ex.GetType().Name} - {ex.Message}");
-            }
         }
 
         private static void ShutdownForInstallerLaunch()

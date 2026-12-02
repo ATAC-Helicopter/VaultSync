@@ -144,6 +144,19 @@ public sealed class LinuxRawImageCaptureServiceTests
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(storage.Meta.ToArray().AsSpan(24, storage.Meta.ToArray().Length - 88))), result.ManifestRoot);
     }
 
+    [Fact]
+    public async Task AppleApfsSourceIsRefusedBeforeCreatingCaptureStorage()
+    {
+        using var source = new Source(DiskImageRawProfileVerificationServiceTests.RawWithSecondPartitionType(
+            Guid.Parse("7c3457ef-0000-11aa-aa11-00306543ecac")));
+        var result = await Capture(Request(), source, 512, Guid.NewGuid(),
+            () => throw new InvalidOperationException("Capture must refuse before creating storage."));
+
+        Assert.Equal(LinuxRawImageCaptureState.Unsupported, result.State);
+        Assert.Equal(0UL, result.CopiedBytes);
+        Assert.False(source.CopyStarted);
+    }
+
     [Theory]
     [InlineData("image")]
     [InlineData("capture")]

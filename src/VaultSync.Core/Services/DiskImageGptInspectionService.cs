@@ -14,12 +14,19 @@ public static class DiskImageGptInspectionService
     public const int MaximumEntries = 1024;
     private const int EntryBytes = 128;
     private const int HeaderBytes = 92;
+    private static readonly Guid AppleApfs = new("7c3457ef-0000-11aa-aa11-00306543ecac");
+    private static readonly Guid AppleApfsSystemContainer = new("69646961-6700-11aa-aa11-00306543ecac");
+    private static readonly Guid AppleApfsRecovery = new("52637672-7900-11aa-aa11-00306543ecac");
     private sealed record Header(ulong Current, ulong Alternate, ulong First, ulong Last,
         Guid DiskId, ulong EntriesLba, uint Count, uint EntriesCrc);
 
     public static async ValueTask<DiskImageGptInspectionAssessment> InspectAsync(
         Stream source, ulong capacity, uint logicalSectorBytes, CancellationToken cancellationToken = default)
         => await InspectWithinEntryLimitAsync(source, capacity, logicalSectorBytes, MaximumEntries, cancellationToken).ConfigureAwait(false);
+
+    internal static bool ContainsAppleApfsPartition(DiskImageGptLayout layout) =>
+        layout.Partitions.Any(partition => partition.TypeId == AppleApfs ||
+            partition.TypeId == AppleApfsSystemContainer || partition.TypeId == AppleApfsRecovery);
 
     internal static async ValueTask<DiskImageGptInspectionAssessment> InspectWithinEntryLimitAsync(
         Stream source, ulong capacity, uint logicalSectorBytes, int maximumEntries, CancellationToken cancellationToken)

@@ -84,8 +84,6 @@ public partial class App : Application
     private static readonly TimeSpan EncryptedOpenTempRetention = TimeSpan.FromMinutes(30);
     private const int DefaultEncryptedOpenTimeoutMinutes = 10;
     private static int _encryptedOpenInFlight;
-    private static long _uiHeartbeatTicks;
-    private static int _uiHangReported;
     private static Timer? _uiWatchdogTimer;
     private static DispatcherTimer? _uiHeartbeatTimer;
 
@@ -308,47 +306,42 @@ public partial class App : Application
         if (_uiHeartbeatTimer is not null)
             return;
 
-        _uiHeartbeatTicks = DateTime.UtcNow.Ticks;
-        _uiHeartbeatTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(250)
-        };
-        long lastBetaPulse = System.Diagnostics.Stopwatch.GetTimestamp();
-        _uiHeartbeatTimer.Tick += (_, _) =>
-        {
-            long previous = Interlocked.Exchange(ref _uiHeartbeatTicks, DateTime.UtcNow.Ticks);
-            TimeSpan latency = DateTime.UtcNow - new DateTime(previous, DateTimeKind.Utc);
-            if (Interlocked.Exchange(ref _uiHangReported, 0) == 1)
-            {
-                DiagnosticsLogger.Record("UI heartbeat resumed after stall.");
-                if (ProductDiagnostics.IsBeta)
-                    ProductDiagnostics.Record(DiagnosticOperation.UserInterface, DiagnosticOutcome.Completed, duration: latency);
-            }
-            if (ProductDiagnostics.IsBeta && System.Diagnostics.Stopwatch.GetElapsedTime(lastBetaPulse) >= TimeSpan.FromMinutes(15))
-            {
-                lastBetaPulse = System.Diagnostics.Stopwatch.GetTimestamp();
-                ProductDiagnostics.Record(DiagnosticOperation.UserInterface, DiagnosticOutcome.Completed, duration: latency);
-            }
-        };
+        var monitor = new UiHeartbeatMonitor(Stopwatch.GetTimestamp());
+        _uiHeartbeatTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _uiHeartbeatTimer.Tick += (_, _) => monitor.Beat();
         _uiHeartbeatTimer.Start();
 
+        int checking = 0;
         _uiWatchdogTimer = new Timer(_ =>
         {
-            long last = Interlocked.Read(ref _uiHeartbeatTicks);
-            double ageMs = (DateTime.UtcNow - new DateTime(last, DateTimeKind.Utc)).TotalMilliseconds;
-            if (ageMs < 3000)
+            if (Interlocked.Exchange(ref checking, 1) != 0)
                 return;
+            try
+            {
+                var observation = monitor.Poll(Stopwatch.GetTimestamp());
+                if (observation.Recovery is { } recovery)
+                {
+                    DiagnosticsLogger.Record($"UI heartbeat resumed after stall ({recovery.TotalMilliseconds:0}ms).");
+                    if (ProductDiagnostics.IsBeta)
+                        ProductDiagnostics.Record(DiagnosticOperation.UserInterface, DiagnosticOutcome.Completed, duration: recovery);
+                }
+                if (ProductDiagnostics.IsBeta && observation.Sample is { } sample)
+                    ProductDiagnostics.Record(DiagnosticOperation.UserInterface, DiagnosticOutcome.Completed, duration: sample);
+                if (observation.Hang is not { } hang)
+                    return;
 
-            if (Interlocked.Exchange(ref _uiHangReported, 1) == 1)
-                return;
-
-            ProductDiagnostics.Record(DiagnosticOperation.UserInterface, DiagnosticOutcome.Hang,
-                duration: TimeSpan.FromMilliseconds(ageMs));
-            var proc = System.Diagnostics.Process.GetCurrentProcess();
-            DiagnosticsLogger.Record(
-                $"UI hang suspected ({ageMs:0}ms). Threads={proc.Threads.Count}, " +
-                $"WorkingSetMB={proc.WorkingSet64 / (1024 * 1024)}, GC0={GC.CollectionCount(0)}, GC1={GC.CollectionCount(1)}, GC2={GC.CollectionCount(2)}");
-            DiagnosticsLogger.TryCollectDump($"ui_hang_{ageMs:0}ms");
+                double ageMs = hang.TotalMilliseconds;
+                using var process = Process.GetCurrentProcess();
+                DiagnosticsLogger.Record(
+                    $"UI hang suspected ({ageMs:0}ms). Threads={process.Threads.Count}, " +
+                    $"WorkingSetMB={process.WorkingSet64 / (1024 * 1024)}, GC0={GC.CollectionCount(0)}, GC1={GC.CollectionCount(1)}, GC2={GC.CollectionCount(2)}");
+                DiagnosticsLogger.TryCollectDump($"ui_hang_{ageMs:0}ms");
+                ProductDiagnostics.Record(DiagnosticOperation.UserInterface, DiagnosticOutcome.Hang, duration: hang);
+            }
+            finally
+            {
+                Volatile.Write(ref checking, 0);
+            }
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     }
 
