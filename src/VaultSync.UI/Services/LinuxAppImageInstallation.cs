@@ -116,16 +116,24 @@ internal static class LinuxAppImageInstallation
         finally { File.Delete(temporary); }
     }
 
-    internal static string DesktopExecutable(string path)
+    internal static string DesktopExecutable(string path, bool forAutostart = false)
     {
         if (path.IndexOfAny(['\r', '\n']) >= 0)
             throw new ArgumentException("AppImage path cannot contain a line break.", nameof(path));
 
-        if (path.IndexOfAny(['%', '\\', '=']) < 0)
+        if (path.IndexOfAny(['%', '\\', '=', '$', '\x60', '"', '\'']) < 0)
             return QuoteDesktopArgument(path);
 
-        // GIO probes the executable before expanding field codes, and systemd can reinterpret
-        // backslashes there. Pass the path as data to a fixed command with a portable executable.
+        // The systemd generator can preserve desktop escapes that a shell would reinterpret.
+        // Its login entry has no file arguments, so decode the complete command inside the shell.
+        if (forAutostart)
+        {
+            string script = "exec '" + path.Replace("'", "'\\''") + "'\n";
+            string encodedScript = Convert.ToBase64String(Encoding.UTF8.GetBytes(script));
+            return $"/bin/sh -c {QuoteDesktopArgument($"echo {encodedScript} | /usr/bin/base64 -d | /bin/sh")}";
+        }
+
+        // GIO probes the executable before expanding field codes in its arguments.
         const string launch = """
             image=$(printf '%s' "$1" | /usr/bin/base64 -d) || exit; shift; exec "$image" "$@"
             """;
