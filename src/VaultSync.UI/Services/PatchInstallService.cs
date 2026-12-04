@@ -995,7 +995,7 @@ namespace VaultSync.UI.Services
             }
         }
 
-        private static string? FindExecutable(string name)
+        internal static string? FindExecutable(string name)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return null;

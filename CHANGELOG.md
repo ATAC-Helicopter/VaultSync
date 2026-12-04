@@ -17,6 +17,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 ### Fixed
 
 - [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
+- [BUG-18154] Keep AppImage upgrades on AppImage and skip Debian installers when their required tools are missing.
 
 ## [1.9.0-beta.2] - 2026-11-26
 

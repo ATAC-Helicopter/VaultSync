@@ -1117,8 +1117,8 @@ namespace VaultSync.UI.ViewModels
                     return new InstallerLaunchResult(true, true, false);
                 }
 
-                string? pkexec = FindExecutable("pkexec");
-                string? aptGet = FindExecutable("apt-get");
+                string? pkexec = PatchInstallService.FindExecutable("pkexec");
+                string? aptGet = PatchInstallService.FindExecutable("apt-get");
                 if (string.IsNullOrWhiteSpace(pkexec) || string.IsNullOrWhiteSpace(aptGet))
                 {
                     DiagnosticsLogger.Record("Debian package auto-install unavailable: pkexec or apt-get not found.");
@@ -1184,7 +1184,7 @@ namespace VaultSync.UI.ViewModels
             [
                 Path.Combine(Path.GetPathRoot(Path.GetFullPath(runtimeDirectory)) ?? "/", "opt", "vaultsync", "VaultSync.UI"),
                 "/opt/vaultsync/VaultSync.UI",
-                FindExecutable("vaultsync") ?? string.Empty
+                PatchInstallService.FindExecutable("vaultsync") ?? string.Empty
             ];
 
             foreach (string candidate in candidates)
@@ -1248,47 +1248,6 @@ namespace VaultSync.UI.ViewModels
                 DiagnosticsLogger.Record($"Deferred relaunch failed: {ex.GetType().Name} - {ex.Message}");
                 return false;
             }
-        }
-
-        private static string? FindExecutable(string name)
-        {
-            if (string.IsNullOrWhiteSpace(name))
-                return null;
-
-            string[] candidates =
-            [
-                Path.Combine("/usr/bin", name),
-                Path.Combine("/bin", name),
-                Path.Combine("/usr/local/bin", name),
-                Path.Combine("/sbin", name),
-                Path.Combine("/usr/sbin", name)
-            ];
-
-            foreach (string candidate in candidates)
-            {
-                if (File.Exists(candidate))
-                    return candidate;
-            }
-
-            string? path = Environment.GetEnvironmentVariable("PATH");
-            if (string.IsNullOrWhiteSpace(path))
-                return null;
-
-            foreach (string entry in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                try
-                {
-                    string candidate = Path.Combine(entry, name);
-                    if (File.Exists(candidate))
-                        return candidate;
-                }
-                catch
-                {
-                    // Ignore malformed PATH entries.
-                }
-            }
-
-            return null;
         }
 
         private static bool IsEnvFlagEnabled(string name)

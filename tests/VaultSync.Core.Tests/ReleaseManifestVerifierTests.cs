@@ -228,6 +228,34 @@ public sealed class ReleaseManifestVerifierTests
                 extension => installer.InstallerName!.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData(Architecture.X64, false, false, ".AppImage")]
+    [InlineData(Architecture.X64, true, true, ".AppImage")]
+    [InlineData(Architecture.X64, false, true, ".deb")]
+    [InlineData(Architecture.Arm64, false, false, ".tar.gz")]
+    [InlineData(Architecture.Arm64, false, true, ".deb")]
+    public void LinuxInstallerSelection_UsesCompatibleMedia(
+        Architecture architecture, bool runningAsAppImage, bool canInstallDebianPackage, string extension)
+    {
+        var assets = CreatePlatformAssets();
+        assets.RemoveAll(asset => asset.Architecture == "arm64" &&
+            asset.Name.EndsWith(".AppImage", StringComparison.Ordinal));
+
+        var installer = Assert.IsType<ReleaseManifestAsset>(GitHubUpdateService.FindLinuxInstallerAsset(
+            assets, architecture, runningAsAppImage, canInstallDebianPackage));
+
+        Assert.EndsWith(extension, installer.Name, StringComparison.Ordinal);
+        Assert.Equal(architecture == Architecture.X64 ? "x64" : "arm64", installer.Architecture);
+    }
+
+    [Fact]
+    public void LinuxInstallerSelection_DoesNotOfferUnusableDebianPackage()
+    {
+        ReleaseManifestAsset debian = CreateAsset("VaultSync-1.8.7-linux-x64.deb", 30, "linux", "x64");
+        Assert.Null(GitHubUpdateService.FindLinuxInstallerAsset(
+            [debian], Architecture.X64, runningAsAppImage: false, canInstallDebianPackage: false));
+    }
+
     [Fact]
     public void PlatformAssets_RejectUntrustedUrlsAndEmptyCollections()
     {
@@ -381,19 +409,20 @@ public sealed class ReleaseManifestVerifierTests
         assets.Add(CreateAsset("VaultSync-1.8.7-macos-intel.dmg", 30));
         foreach (string suffix in new[] { "linux-x64", "linux-arm64" })
         {
-            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.deb", 30));
-            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.AppImage", 30));
-            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.tar.gz", 30));
+            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.deb", 30, "linux", suffix["linux-".Length..]));
+            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.AppImage", 30, "linux", suffix["linux-".Length..]));
+            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.tar.gz", 30, "linux", suffix["linux-".Length..]));
         }
 
         return assets;
     }
 
-    private static ReleaseManifestAsset CreateAsset(string name, long size) => new()
+    private static ReleaseManifestAsset CreateAsset(
+        string name, long size, string platform = "test", string architecture = "test") => new()
     {
         Name = name,
-        Platform = "test",
-        Architecture = "test",
+        Platform = platform,
+        Architecture = architecture,
         PackageKind = "test",
         SizeBytes = size,
         Sha256 = Hash,

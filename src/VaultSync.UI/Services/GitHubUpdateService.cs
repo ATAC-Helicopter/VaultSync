@@ -643,7 +643,9 @@ namespace VaultSync.UI.Services
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
                 return FindMacInstallerAsset(assets);
             return RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
-                ? FindLinuxInstallerAsset(assets)
+                ? FindLinuxInstallerAsset(assets, RuntimeInformation.ProcessArchitecture,
+                    !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("APPIMAGE")),
+                    CanInstallDebianPackage())
                 : null;
         }
 
@@ -661,15 +663,35 @@ namespace VaultSync.UI.Services
                        a.Name.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase));
         }
 
-        private static ReleaseManifestAsset? FindLinuxInstallerAsset(IReadOnlyCollection<ReleaseManifestAsset> assets)
+        internal static ReleaseManifestAsset? FindLinuxInstallerAsset(
+            IReadOnlyCollection<ReleaseManifestAsset> assets, Architecture architecture,
+            bool runningAsAppImage, bool canInstallDebianPackage)
         {
-            bool preferDebianPackage = ShouldPreferDebianPackage();
-            ReleaseManifestAsset? asset = preferDebianPackage ? FindLinuxAsset(assets, ".deb") : null;
-            return asset
-                   ?? FindLinuxAsset(assets, ".AppImage")
-                   ?? FindLinuxAsset(assets, ".tar.gz")
-                   ?? (preferDebianPackage ? null : FindLinuxAsset(assets, ".deb"));
+            string? architectureName = architecture switch
+            {
+                Architecture.X64 => "x64",
+                Architecture.Arm64 => "arm64",
+                _ => null
+            };
+            if (architectureName is null)
+                return null;
+
+            ReleaseManifestAsset? FindAsset(string extension) => assets.FirstOrDefault(asset =>
+                string.Equals(asset.Platform, "linux", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(asset.Architecture, architectureName, StringComparison.OrdinalIgnoreCase) &&
+                asset.Name?.EndsWith(extension, StringComparison.OrdinalIgnoreCase) == true);
+
+            ReleaseManifestAsset? debian = canInstallDebianPackage ? FindAsset(".deb") : null;
+            return (runningAsAppImage ? null : debian)
+                   ?? FindAsset(".AppImage")
+                   ?? FindAsset(".tar.gz")
+                   ?? debian;
         }
+
+        private static bool CanInstallDebianPackage() =>
+            PatchInstallService.FindExecutable("apt-get") is not null &&
+            PatchInstallService.FindExecutable("pkexec") is not null &&
+            PatchInstallService.FindExecutable("dpkg") is not null;
 
         internal static bool TryGetTrustedReleaseAssetUri(string? value, out Uri? uri)
         {
@@ -708,52 +730,6 @@ namespace VaultSync.UI.Services
                 : null;
         }
 
-        private static ReleaseManifestAsset? FindLinuxAsset(IReadOnlyCollection<ReleaseManifestAsset> assets, string extension)
-        {
-            foreach (string suffix in GetLinuxAssetSuffixes())
-            {
-                ReleaseManifestAsset? asset = assets.FirstOrDefault(a =>
-                    a.Name is not null &&
-                    a.Name.Contains(suffix, StringComparison.OrdinalIgnoreCase) &&
-                    a.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
-                if (asset != null)
-                    return asset;
-            }
-
-            return assets.FirstOrDefault(a =>
-                a.Name is not null &&
-                a.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private static bool ShouldPreferDebianPackage()
-        {
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                return false;
-
-            if (File.Exists("/usr/bin/dpkg") || File.Exists("/bin/dpkg"))
-                return true;
-
-            try
-            {
-                const string osReleasePath = "/etc/os-release";
-                if (!File.Exists(osReleasePath))
-                    return false;
-
-                string osRelease = File.ReadAllText(osReleasePath);
-                return osRelease.Contains("ID=debian", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID=ubuntu", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID=zorin", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID_LIKE=debian", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID_LIKE=\"debian", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID_LIKE=ubuntu", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID_LIKE=\"ubuntu", StringComparison.OrdinalIgnoreCase);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         private static List<string> GetPlatformSuffixes()
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -780,15 +756,6 @@ namespace VaultSync.UI.Services
             {
                 Architecture.Arm64 => ["linux-arm64"],
                 _ => ["linux-x64"]
-            };
-        }
-
-        private static List<string> GetLinuxAssetSuffixes()
-        {
-            return RuntimeInformation.ProcessArchitecture switch
-            {
-                Architecture.Arm64 => ["linux-arm64", "arm64", "aarch64"],
-                _ => ["linux-x64", "x64", "x86_64", "amd64"]
             };
         }
 
