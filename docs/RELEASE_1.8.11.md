@@ -27,3 +27,7 @@
 - [ ] Forward-port any unique 1.8.11 corrections to the 1.9 line without merging 1.9 work into the maintenance branch.
 
 Legacy clients that miss the bridge may require manual update; a GitHub redirect does not bypass their strict URL allowlist. No changes to permissions or repository ownership are part of this PR.
+
+## Migration sequencing
+
+Publish the qualified bridge release under ATAC-Helicopter before transfer. Prefer publishing the final migration-compatible 1.9.0 at the old location as well if its release gates are complete. Maintain a provisional 30–60 day transition window after bridge publication, adjusted using download evidence and support feedback; asset download counts are not a count of unique upgraded installations. No duration guarantees complete uptake. Retain the old URL redirect, keep an explicit manual download route at fglabs.dev, and never recreate the old repository path. The qualification script accepts exact asset URLs under both official owners, but the live post-transfer API and integrations require separate validation. Interactive AppImage, UAC/polkit and Store runtime testing remain distinct from hosted executable qualification.
