@@ -15,9 +15,14 @@ packaging foundation; it does not change release ownership or feature scope.
   runtime versions; explicit overrides are still checked in output. A global
   `RuntimeFrameworkVersion` must not force .NET patch numbers onto Windows SDK
   reference packages, which have a different version scheme.
-- Central Microsoft.Data.Sqlite, ProtectedData and Drawing.Common packages are
-  coordinated on 10.0.15. Managed package audits and embedded runtime audits
-  answer different questions; both are necessary.
+- Central `Microsoft.Data.Sqlite`, `System.Security.Cryptography.ProtectedData`
+  and `System.Drawing.Common` package pins are coordinated on 11.0.0 in the
+  1.9.0 dependency update. These are managed package versions, not a change to
+  the .NET 10 target framework, SDK, or embedded runtime servicing floor.
+  Require compatible resolved assets for every supported target, a full
+  transitive advisory audit, warning-as-error builds, and per-RID runtime
+  evidence before accepting package changes. Managed package audits and
+  embedded runtime audits answer different questions; both are necessary.
 - Use actual release RID/self-contained outputs. A generic local build or a
   current system runtime does not establish what an installer bundles.
 
