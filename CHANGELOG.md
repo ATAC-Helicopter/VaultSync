@@ -1,4 +1,12 @@
 ﻿# Changelog
+## [1.8.11] - Unreleased
+### Fixed
+- [VS-1898] Preserve updater continuity across the planned repository transfer to FGLabs-dev; keep exact release asset identities, sizes and SHA-256 validation.
+- [VS-1898] Backport deferred snapshot hash freshness checks for changed files (BUG-19059, #903; @ameenalqershi).
+- [VS-1898] Install verified AppImage updates at a persistent path, repair launcher handoff and use the persistent executable for launch at login.
+### Maintenance
+- [VS-1898] Update Dapper, coverlet, Microsoft.NET.Test.Sdk and xUnit analyzers; refresh pinned CodeQL tooling while retaining .NET 10 LTS.
+
 ## [1.8.10] - 2026-11-15
 ### Security
 - [VS-1997] Service the .NET 10 runtime and Microsoft managed packages; independent security qualification remains pending.

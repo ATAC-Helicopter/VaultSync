@@ -1,5 +1,14 @@
 # What's New
 
+## [1.8.11]
+
+Maintenance candidate: no release assets are published or qualified by this preparation alone.
+
+- Refresh deferred snapshot hashes when a file changes, avoiding stale verification references.
+- Keep verified Linux AppImage updates in a persistent location, with corrected relaunch and launch-at-login handling.
+- Prepare the updater to accept the official VaultSync release assets both before and after the planned GitHub organization transfer. Integrity and exact tag checks remain mandatory.
+- Refresh compatible dependencies and CI tooling, keeping .NET 10 LTS. No disk recovery features or backup-format changes are introduced.
+
 ## [1.8.10]
 
 VaultSync 1.8.10 is a maintenance update being prepared on the 1.8.9 stable baseline. It focuses on safer everyday operations, more reliable exclusions and refreshed dependencies. This release candidate is not yet published or fully qualified. Disk cloning and bootable recovery remain part of the separate 1.9 development cycle.

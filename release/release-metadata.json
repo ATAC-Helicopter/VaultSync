@@ -2,35 +2,35 @@
   "schemaVersion": 1,
   "repository": "ATAC-Helicopter/VaultSync",
   "activeRelease": {
-    "version": "1.8.10",
+    "version": "1.8.11",
     "channel": "stable",
     "stage": "planned",
-    "tag": "v1.8.10",
-    "targetDate": "2026-11-14",
-    "previousVersion": "1.8.9",
+    "tag": "v1.8.11",
+    "targetDate": "2026-12-14",
+    "previousVersion": "1.8.10",
     "compatiblePredecessors": [
-      "1.8.9"
+      "1.8.10"
     ],
     "patchBaseCandidates": {
       "windows": [
-        "1.8.9"
+        "1.8.10"
       ],
       "macos": [
-        "1.8.9"
+        "1.8.10"
       ],
       "linux": [
-        "1.8.9"
+        "1.8.10"
       ]
     },
-    "tagline": "Security and dependency maintenance.",
-    "releaseBranch": "release/1.8.10",
+    "tagline": "Reliability, updater continuity and maintenance.",
+    "releaseBranch": "release/1.8.11",
     "integrationBranch": "Dev",
     "stableBranch": "Stable"
   },
   "currentStable": {
-    "version": "1.8.9",
-    "tag": "v1.8.9",
-    "releasedDate": "2026-09-16"
+    "version": "1.8.10",
+    "tag": "v1.8.10",
+    "releasedDate": "2026-11-15"
   },
   "platforms": [
     "Windows",
@@ -39,7 +39,7 @@
   ],
   "store": {
     "status": "planned",
-    "packageVersion": "1.8.10.0",
+    "packageVersion": "1.8.11.0",
     "storeId": "9N9HRX4JCLCP"
   }
 }

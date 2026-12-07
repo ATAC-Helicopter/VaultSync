@@ -32,12 +32,27 @@ macOS can use architecture-specific patch names:
 - `vaultsync-patch-macos-apple-silicon.*`
 - `vaultsync-patch-macos-intel.*`
 
-For the planned **VaultSync 1.8.10** maintenance release, **1.8.9** is the only
-currently configured direct-download patch predecessor. Any patch asset must
-still pass complete managed-file inventory, SHA-256/provenance, platform overlay
-safety and installed upgrade tests; otherwise use the full installer. Other
-historical versions are **not** implicitly supported by this patch. No 1.8.10
-asset has been published or qualified yet.
+For the planned **VaultSync 1.8.11** maintenance release, **1.8.10** is the only
+configured direct-download patch predecessor. All patch and installer assets
+require qualification on the actual installed predecessor. Other versions use
+verified full-installer fallback when the patch is not eligible.
+
+### Planned repository transfer
+
+1.8.11 explicitly accepts exact release asset paths from
+`ATAC-Helicopter/VaultSync` and `FGLabs-dev/VaultSync`. A historical manifest
+can use the former while GitHub's published metadata uses the latter; size,
+digest, exact tag, filename and release identity checks still apply. The old
+GitHub REST endpoint relies on GitHub's repository transfer redirect. Do not
+reuse the old repository path or transfer ownership before the compatibility
+release is qualified and published at the old location.
+
+An installed 1.8.10 or earlier client that misses the transition release may
+reject new-owner URLs after the transfer. Keep the official manual installer
+available and explicitly document this limitation. Do not weaken existing
+verification or promise automatic recovery on unmodified legacy clients.
+AppImage users currently running a temporary image may need a full persistent
+AppImage download for the initial upgrade.
 
 VaultSync 1.8.9 targets 1.8.8 as its primary patch predecessor on every direct-
 download platform. Windows, macOS, and Linux additionally consider 1.8.2,

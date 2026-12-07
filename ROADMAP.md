@@ -891,6 +891,24 @@ compatibility, and smoke tests on all supported operating systems.
 
 ---
 
+## 1.8.11 — Reliability & Maintenance
+
+**Status:** Planned maintenance candidate; qualification and maintainer approval required.
+**Stable target:** 2026-12-14 (provisional planning date, not a publication commitment)
+**Current stable:** 1.8.10
+**Working branch:** `release/1.8.11` (from Stable)
+**Previous version:** 1.8.10
+
+- [ ] `VS-1898` `P1` Qualify maintenance release and updater migration readiness.
+  [Issue #906](https://github.com/ATAC-Helicopter/VaultSync/issues/906), [PR #907](https://github.com/ATAC-Helicopter/VaultSync/pull/907).
+  - Scope: dual-owner updater allowlist; backport BUG-19059 (#903) and AppImage fixes (#899); compatible dependency updates; release identity and qualification.
+  - Acceptance: exact candidate source passes CI and actual 1.8.10 upgrade qualification; old and new official release URLs validate; untrusted URLs and modified assets fail closed. No merge, publication or transfer until separately authorized.
+  - Preserve separate 1.9 development; forward-port maintenance changes without importing 1.9 work into Stable.
+
+See [candidate contract](docs/RELEASE_1.8.11.md).
+
+---
+
 ## 1.8.10 — Security and dependency maintenance
 
 **Status:** Planned maintenance-only release; no public artifact qualified.
