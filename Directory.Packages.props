@@ -26,14 +26,14 @@
     <PackageVersion Include="SkiaSharp" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.HarfBuzz" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="4.157.0" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.157.0" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.Win32" Version="4.157.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Win32" Version="4.159.0" />
     <PackageVersion Include="HarfBuzzSharp" Version="15.0.0.100" />
     <PackageVersion Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0.100" />
-    <PackageVersion Include="HarfBuzzSharp.NativeAssets.macOS" Version="14.4.0.200" />
-    <PackageVersion Include="HarfBuzzSharp.NativeAssets.WebAssembly" Version="14.4.0.200" />
-    <PackageVersion Include="HarfBuzzSharp.NativeAssets.Win32" Version="14.4.0.200" />
+    <PackageVersion Include="HarfBuzzSharp.NativeAssets.macOS" Version="15.0.0.100" />
+    <PackageVersion Include="HarfBuzzSharp.NativeAssets.WebAssembly" Version="15.0.0.100" />
+    <PackageVersion Include="HarfBuzzSharp.NativeAssets.Win32" Version="15.0.0.100" />
 
     <!-- Windows-only UI integrations -->
     <PackageVersion Include="CommunityToolkit.WinUI.Notifications" Version="7.1.2" />
