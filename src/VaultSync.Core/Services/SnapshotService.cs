@@ -487,7 +487,7 @@ public class SnapshotService
         {
             ct.ThrowIfCancellationRequested();
 
-            string hash = ResolveDeferredSnapshotHash(meta.Rel, baseline.PreviousFiles, fullHash);
+            string hash = ResolveDeferredSnapshotHash(meta.Entry, baseline.PreviousFiles, fullHash);
             snapshotEntries.Add(new FileEntry(meta.Rel, meta.Entry.Size, meta.Entry.MTimeUtc, hash));
             snapshotTotalBytes += meta.Entry.Size;
         }
@@ -498,12 +498,15 @@ public class SnapshotService
     }
 
     private static string ResolveDeferredSnapshotHash(
-        string relativePath,
+        FileEntry currentEntry,
         Dictionary<string, FileEntry> previousFiles,
         bool fullHash)
     {
+        // A changed file cannot inherit a hash from an earlier generation.
+        // Keep the existing metadata-based change policy used by the eager path.
         return !fullHash &&
-               previousFiles.TryGetValue(relativePath, out FileEntry? previousEntry) &&
+               previousFiles.TryGetValue(currentEntry.RelPath, out FileEntry? previousEntry) &&
+               !HasFileChanged(previousEntry, currentEntry) &&
                !string.IsNullOrWhiteSpace(previousEntry.HashSha256)
             ? previousEntry.HashSha256
             : string.Empty;
