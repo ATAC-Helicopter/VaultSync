@@ -1,0 +1,149 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using VaultSync.Core.Config;
+using VaultSync.Core.Models;
+using VaultSync.Core.Services;
+using VaultSync.Core.Tests.TestSupport;
+using VaultSync.UI.Services;
+using Xunit;
+
+namespace VaultSync.Core.Tests;
+
+public sealed class PostCopyHashTimingQaTests
+{
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task DeferredHashMustNotReplaceStoredGenerationWithLaterLiveBytes(bool archiveMode, bool preserveTimestamp)
+    {
+        using var root = new TempDirectory();
+        string source = Directory.CreateDirectory(Path.Combine(root.Path,"source")).FullName;
+        string destination = Directory.CreateDirectory(Path.Combine(root.Path,"destination")).FullName;
+        string restored = Directory.CreateDirectory(Path.Combine(root.Path,"restored")).FullName;
+        string database = Path.Combine(root.Path,"qa.db");
+        string name = "generation.bin";
+        string sourceFile = Path.Combine(source,name);
+        byte[] original = "generation-one"u8.ToArray();
+        byte[] edited = "generation-two"u8.ToArray();
+        string originalHash = Convert.ToHexString(SHA256.HashData(original));
+        string editedHash = Convert.ToHexString(SHA256.HashData(edited));
+        File.WriteAllBytes(sourceFile,original);
+        File.SetLastWriteTimeUtc(sourceFile,DateTime.UtcNow.AddMinutes(-10));
+        DateTime originalTimestamp = File.GetLastWriteTimeUtc(sourceFile);
+        var repo = TestRepository.Create(database);
+        int id = TestRepository.AddProject(repo,"Post-copy timing QA",source,preset:string.Empty);
+        Project project = repo.GetProjectById(id)!;
+        var service = new BackupService(repo,configStore:new FixedConfigStore(database));
+        var result = await service.RunBackupAsync(project,destination,isAuto:false,useArchiveMode:archiveMode,fullSnapshotHash:false);
+        Assert.False(result.Cancelled);
+        Assert.True(result.BackupId>0);
+        Backup backup = repo.GetBackupById(result.BackupId)!;
+        Assert.Equal(originalHash, Assert.Single(repo.GetFilesForSnapshot(backup.SnapshotId)).HashSha256);
+        File.WriteAllBytes(sourceFile,edited);
+        File.SetLastWriteTimeUtc(sourceFile,preserveTimestamp ? originalTimestamp : DateTime.UtcNow.AddMinutes(-2));
+        string folder = Path.IsPathFullyQualified(backup.Path) ? backup.Path : Path.Combine(destination,backup.Path);
+        await RestoreExecutionService.RestoreAsync(folder,restored,null,[name],null,CancellationToken.None);
+        Assert.Equal(original,File.ReadAllBytes(Path.Combine(restored,name)));
+        var snapshotService = new SnapshotService(repo,new HashService());
+        Assert.Equal(0, await snapshotService.HashMissingFilesAsync(project,backup.SnapshotId));
+        var entry = Assert.Single(repo.GetFilesForSnapshot(backup.SnapshotId));
+        var verification = Assert.IsType<VerifyResult>(await new VerifyService(repo,new HashService()).VerifyStoredBackupAsync(backup,destination));
+        Assert.Equal(edited,File.ReadAllBytes(sourceFile));
+        Console.WriteLine($"archive={archiveMode}; expected stored={originalHash}; live={editedHash}; recorded={entry.HashSha256}; passed={verification.Passed}; failures={verification.Failures.Count}");
+        Assert.Equal(originalHash,entry.HashSha256);
+        Assert.Equal(1,verification.Passed);
+        Assert.Empty(verification.Failures);
+
+        // The independent expected reference must not be regenerated from
+        // damaged stored bytes or the changed live source.
+        if (archiveMode)
+        {
+            using var zip = ZipFile.Open(Path.Combine(folder, BackupArchiveCryptoService.PlainArchiveFileName), ZipArchiveMode.Update);
+            zip.GetEntry(name)!.Delete();
+            using var stream = zip.CreateEntry(name).Open();
+            stream.Write(edited);
+        }
+        else
+        {
+            File.WriteAllBytes(Path.Combine(folder,name),edited);
+        }
+        var damaged = Assert.IsType<VerifyResult>(await new VerifyService(repo,new HashService()).VerifyStoredBackupAsync(backup,destination));
+        Assert.Equal(0,damaged.Passed);
+        Assert.Equal("hash-mismatch",Assert.Single(damaged.Failures).Reason);
+        Assert.Equal(originalHash,Assert.Single(repo.GetFilesForSnapshot(backup.SnapshotId)).HashSha256);
+    }
+
+    [Fact]
+    public async Task LegacyCommittedMissingHashRemainsUnverifiable()
+    {
+        using var root = new TempDirectory();
+        string source = Directory.CreateDirectory(Path.Combine(root.Path,"source")).FullName;
+        string destination = Directory.CreateDirectory(Path.Combine(root.Path,"destination")).FullName;
+        string folder = Directory.CreateDirectory(Path.Combine(destination,"backup")).FullName;
+        string file = Path.Combine(source,"generation.bin");
+        File.WriteAllBytes(file,"original"u8.ToArray());
+        File.WriteAllBytes(Path.Combine(folder,"generation.bin"),"original"u8.ToArray());
+        var repo = TestRepository.Create(Path.Combine(root.Path,"qa.db"));
+        int id = TestRepository.AddProject(repo,"Legacy QA",source,preset:string.Empty);
+        Project project = repo.GetProjectById(id)!;
+        var service = new SnapshotService(repo,new HashService());
+        int snapshot = await service.CreateSnapshotAsync(project,fullHash:true,hashNow:false);
+        int backupId = repo.CreateBackup(id,snapshot,"manual",8,"backup",destination,"QA");
+        Backup backup = repo.GetBackupById(backupId)!;
+        Assert.Equal(0,await service.HashMissingFilesAsync(project,snapshot));
+        Assert.True(string.IsNullOrWhiteSpace(Assert.Single(repo.GetFilesForSnapshot(snapshot)).HashSha256));
+        var result = Assert.IsType<VerifyResult>(await new VerifyService(repo,new HashService()).VerifyStoredBackupAsync(backup,destination));
+        Assert.Equal(0,result.Passed);
+        Assert.Single(result.Failures);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedSnapshotCannotBeRebasedAfterFirstDestination(bool archiveMode)
+    {
+        using var root = new TempDirectory();
+        string source = Directory.CreateDirectory(Path.Combine(root.Path,"source")).FullName;
+        string firstDestination = Directory.CreateDirectory(Path.Combine(root.Path,"first")).FullName;
+        string secondDestination = Directory.CreateDirectory(Path.Combine(root.Path,"second")).FullName;
+        string database = Path.Combine(root.Path,"qa.db");
+        string file = Path.Combine(source,"generation.bin");
+        File.WriteAllBytes(file,"generation-one"u8.ToArray());
+        string expected = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
+        var repo = TestRepository.Create(database);
+        int id = TestRepository.AddProject(repo,"Shared reference QA",source,preset:string.Empty);
+        Project project = repo.GetProjectById(id)!;
+        var service = new BackupService(repo,configStore:new FixedConfigStore(database));
+        var first = await service.RunBackupAsync(project,firstDestination,isAuto:false,useArchiveMode:archiveMode,fullSnapshotHash:false);
+        Assert.True(first.BackupId>0);
+        Backup firstBackup = repo.GetBackupById(first.BackupId)!;
+        File.WriteAllBytes(file,"generation-two"u8.ToArray());
+        File.SetLastWriteTimeUtc(file,DateTime.UtcNow.AddMinutes(2));
+        var second = await service.RunBackupAsync(project,secondDestination,isAuto:false,useArchiveMode:archiveMode,fullSnapshotHash:false,reuseSnapshotId:firstBackup.SnapshotId);
+        Assert.True(second.BackupId>0);
+        Backup secondBackup = repo.GetBackupById(second.BackupId)!;
+        Assert.Equal(firstBackup.SnapshotId,secondBackup.SnapshotId);
+        Assert.Equal(expected,Assert.Single(repo.GetFilesForSnapshot(firstBackup.SnapshotId)).HashSha256);
+        var verifier = new VerifyService(repo,new HashService());
+        Assert.Equal(1,Assert.IsType<VerifyResult>(await verifier.VerifyStoredBackupAsync(firstBackup,firstDestination)).Passed);
+        Assert.Equal(0,Assert.IsType<VerifyResult>(await verifier.VerifyStoredBackupAsync(secondBackup,secondDestination)).Passed);
+    }
+
+    private sealed class FixedConfigStore(string database) : IAppConfigStore
+    {
+        private readonly AppConfig _config = new();
+        public bool WasConfigMissingOnFirstLoad => false;
+        public AppConfig GetSnapshot() => _config;
+        public AppConfig Load() => _config;
+        public void Save(AppConfig value) { }
+        public Task SaveAsync(AppConfig value,CancellationToken ct=default) => Task.CompletedTask;
+        public string GetDefaultDbPath() => database;
+        public string ResolveDbPath(AppConfig value=null) => database;
+    }
+}
