@@ -126,10 +126,29 @@ jobs:
           # Previously dotnet-coverage returned success but reported:
           # "No code coverage data available. Profiler was not initialized."
           mkdir -p TestResults/sonar
+          # Avalonia's generated AXAML methods contain control characters in
+          # their metadata names, which the OpenCover XML reporter cannot encode.
+          # Exclude only AXAML documents (UI is already excluded by Sonar's
+          # coverage policy); keep all C# modules and the existing report gate.
+          cat > "$RUNNER_TEMP/sonar-coverage.runsettings" <<'XML'
+          <RunSettings>
+            <DataCollectionRunSettings>
+              <DataCollectors>
+                <DataCollector friendlyName="XPlat Code Coverage">
+                  <Configuration>
+                    <Format>opencover</Format>
+                    <ExcludeByFile>**/*.axaml</ExcludeByFile>
+                  </Configuration>
+                </DataCollector>
+              </DataCollectors>
+            </DataCollectionRunSettings>
+          </RunSettings>
+          XML
           dotnet test tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj \
             --configuration Release --no-build \
+            --settings "$RUNNER_TEMP/sonar-coverage.runsettings" \
             --results-directory "$GITHUB_WORKSPACE/TestResults/sonar" \
-            --collect:"XPlat Code Coverage;Format=opencover"
+            --collect:"XPlat Code Coverage"
 
       - name: Require a real Core coverage report
         if: steps.config.outputs.configured == 'true'
