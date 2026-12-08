@@ -17,6 +17,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 ### Fixed
 
 - [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
+- [#910] Establish missing backup reference hashes before copying and prevent later source edits from rewriting the expected hashes of an already committed backup. (@ameenalqershi)
 
 ## [1.9.0-beta.2] - 2026-11-26
 
