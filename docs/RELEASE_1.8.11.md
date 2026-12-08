@@ -11,12 +11,13 @@
 - Dual-owner updater validation for the exact official repository identities; historical manifest compatibility without relaxing tag, size, SHA-256 or asset identity checks.
 - BUG-19059 backport from #903, credited to @ameenalqershi; new regression tests on this branch require separate execution.
 - Persistent, verified AppImage install and autostart backport from Beta 3 (#899).
-- Dapper 2.1.100, coverlet 10.1.1, Test SDK 18.12.0, xUnit analyzers 2.4.0, CodeQL 4.39.5. Retain the .NET 10 runtime and existing rendering stack pending further qualification.
+- Reconcile Dependabot with #736: Avalonia 12.2.1 (including the 1.8.x Inter font), SkiaSharp 4.159.0 and HarfBuzzSharp 15.0.0.100 across all pinned native RIDs; Microsoft.Data.Sqlite, ProtectedData and System.Drawing.Common 11.0.0; Spectre.Console.Cli 0.57.2. Retain Dapper 2.1.100, coverlet 10.1.1, Test SDK 18.12.0, xUnit analyzers 2.4.0 and CodeQL 4.39.5; align setup-java 6.3.0, upload-artifact 7.0.2 and download-artifact 8.0.2. Runtime stays .NET 10; retain 1.8.x LiveCharts and app behavior. Refs #733, #855, #879, #880, #762, #894, #896, #897, #900 and #901. All newly aligned versions are candidates, not qualified releases.
 - No whole-disk recovery, schema or backup-format changes.
 
 ## Qualification gates (all pending unless CI or manual evidence is linked)
 
 - [ ] Hosted Windows, Linux and macOS warning-as-error builds and test suites; release metadata and script checks.
+- [ ] Fresh NuGet restore and transitive advisory audit; verify existing SQLite databases, encrypted settings/ProtectedData, Windows notifications, CLI command compatibility, native rendering/font ABI, LiveCharts, Wayland/X11 and native packages. Repeat actual 1.8.10 upgrade qualification on the new dependency head; earlier evidence applies only to its recorded source.
 - [ ] Verify 1.8.10 -> 1.8.11 against actual published predecessor; patch and installer fallback, Store packaging and platform-specific checks.
 - [ ] Exercise legacy/current URL combinations, wrong owner, wrong asset/tag, corrupted manifest and bad digest. Reject metadata outside the official repository allowlist; GitHub-published digests and exact asset identity remain mandatory.
 - [ ] AppImage install on persistent and temporary paths; restart and login after update; interrupted or rejected installation leaves previous verified bytes.

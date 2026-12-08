@@ -5,7 +5,7 @@
 - [VS-1898] Backport deferred snapshot hash freshness checks for changed files (BUG-19059, #903; @ameenalqershi).
 - [VS-1898] Install verified AppImage updates at a persistent path, repair launcher handoff and use the persistent executable for launch at login.
 ### Maintenance
-- [VS-1898] Update Dapper, coverlet, Microsoft.NET.Test.Sdk and xUnit analyzers; refresh pinned CodeQL tooling while retaining .NET 10 LTS.
+- [VS-1898] Align storage, CLI, rendering, test and CI dependencies with the 1.9.0 candidate while retaining .NET 10 LTS.
 
 ## [1.8.10] - 2026-11-15
 ### Security

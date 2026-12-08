@@ -901,8 +901,8 @@ compatibility, and smoke tests on all supported operating systems.
 
 - [ ] `VS-1898` `P1` Qualify maintenance release and updater migration readiness.
   [Issue #906](https://github.com/ATAC-Helicopter/VaultSync/issues/906), [PR #907](https://github.com/ATAC-Helicopter/VaultSync/pull/907).
-  - Scope: dual-owner updater allowlist; backport BUG-19059 (#903) and AppImage fixes (#899); compatible dependency updates; release identity and qualification.
-  - Acceptance: exact candidate source passes CI and actual 1.8.10 upgrade qualification; old and new official release URLs validate; untrusted URLs and modified assets fail closed. No merge, publication or transfer until separately authorized.
+  - Scope: dual-owner updater allowlist; backport BUG-19059 (#903) and AppImage fixes (#899); Dependabot alignment with the 1.9.0 candidate; release identity and qualification.
+  - Acceptance: exact candidate source passes CI, dependency compatibility (including existing SQLite and native rendering), and actual 1.8.10 upgrade qualification; old and new official release URLs validate; untrusted URLs and modified assets fail closed. No merge, publication or transfer until separately authorized.
   - Preserve separate 1.9 development; forward-port maintenance changes without importing 1.9 work into Stable.
 
 See [candidate contract](docs/RELEASE_1.8.11.md).

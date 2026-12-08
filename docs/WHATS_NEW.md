@@ -7,7 +7,7 @@ Maintenance candidate: no release assets are published or qualified by this prep
 - Refresh deferred snapshot hashes when a file changes, avoiding stale verification references.
 - Keep verified Linux AppImage updates in a persistent location, with corrected relaunch and launch-at-login handling.
 - Prepare the updater to accept the official VaultSync release assets both before and after the planned GitHub organization transfer. Integrity and exact tag checks remain mandatory.
-- Refresh compatible dependencies and CI tooling, keeping .NET 10 LTS. No disk recovery features or backup-format changes are introduced.
+- Refresh storage, CLI, rendering and CI dependencies, keeping .NET 10 LTS; cross-platform compatibility is subject to qualification. No disk recovery features or backup-format changes are introduced.
 
 ## [1.8.10]
 
