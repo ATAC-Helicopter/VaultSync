@@ -859,6 +859,15 @@ public class SnapshotService
         if (files.Count == 0)
             return 0;
 
+        Snapshot? snapshot = _repo.GetSnapshotById(snapshotId);
+        if (snapshot is null || snapshot.ProjectId != project.Id)
+            throw new InvalidOperationException("The snapshot does not belong to the project.");
+        if (_repo.HasBackupForSnapshot(project.Id, snapshotId))
+        {
+            _logger.Warning("[SnapshotService] Missing hashes in a published backup cannot be established from the live source.");
+            return 0;
+        }
+
         int totalToHash = files.Count;
         long totalBytes = files.Sum(f => f.Size);
         int hashedCount = 0;
@@ -879,11 +888,28 @@ public class SnapshotService
             },
             async (entry, token) =>
             {
-                string relPath = entry.RelPath.Replace('/', Path.DirectorySeparatorChar);
-                string fullPath = Path.Combine(project.RootPath, relPath);
+                if (!BackupSafetyService.TryResolveExistingFileUnderRoot(project.RootPath, entry.RelPath, out string fullPath))
+                {
+                    _logger.Warning($"[SnapshotService] Deferred hash source is unavailable: '{entry.RelPath}'.");
+                    return;
+                }
                 try
                 {
+                    var info = new FileInfo(fullPath);
+                    long size = info.Length;
+                    DateTime writeTime = info.LastWriteTimeUtc;
+                    if (size != entry.Size || Math.Abs((writeTime - entry.MTimeUtc).TotalSeconds) >= 1.0)
+                    {
+                        _logger.Warning($"[SnapshotService] Deferred hash source changed since snapshot: '{entry.RelPath}'.");
+                        return;
+                    }
                     string hash = await _hash.Sha256Async(fullPath, token);
+                    info.Refresh();
+                    if (!info.Exists || info.Length != size || info.LastWriteTimeUtc != writeTime)
+                    {
+                        _logger.Warning($"[SnapshotService] Deferred hash source changed during hashing: '{entry.RelPath}'.");
+                        return;
+                    }
                     updates.Add((entry.RelPath, hash));
 
                     long currentBytes = Interlocked.Add(ref hashedBytes, entry.Size);
@@ -897,8 +923,7 @@ public class SnapshotService
             });
 
         ct.ThrowIfCancellationRequested();
-        _repo.UpdateFileHashes(snapshotId, updates);
-        return updates.Count;
+        return _repo.UpdateMissingFileHashesBeforeBackup(snapshotId, updates);
     }
 
     private void ApplySnapshotRetention(Project project, int maxSnapshotsToKeep)
