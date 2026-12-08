@@ -37,5 +37,5 @@ jobs:
       include_windows_patches: true
       include_macos_patches: true
       include_linux_patches: true
-      include_store_upload: false
+      include_store_upload: true
       prepare_draft_from_run: ''
