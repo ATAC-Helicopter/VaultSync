@@ -1539,6 +1539,35 @@ DELETE FROM sqlite_sequence;";
 
             tx.Commit();
         }
+        // A deferred reference may be filled only before the first backup is
+        // committed. Recheck inside the write transaction to prevent racing
+        // background hashers from modifying an already published generation.
+        internal int UpdateMissingFileHashesBeforeBackup(
+            int snapshotId, IEnumerable<(string RelPath, string HashSha256)> updates)
+        {
+            using SqliteConnection c = Open();
+            using SqliteTransaction tx = c.BeginTransaction();
+            int updated = c.Execute(
+                """
+                UPDATE files
+                SET hash_sha256 = @HashSha256
+                WHERE snapshot_id = @SnapshotId AND rel_path = @RelPath
+                  AND (hash_sha256 IS NULL OR trim(hash_sha256) = '')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM backups WHERE snapshot_id = @SnapshotId
+                  )
+                """,
+                updates.Select(u => new
+                {
+                    SnapshotId = snapshotId,
+                    u.RelPath,
+                    u.HashSha256
+                }),
+                tx);
+            tx.Commit();
+            return updated;
+        }
+
         // ---------- Backups ----------
 
         [SuppressMessage(
