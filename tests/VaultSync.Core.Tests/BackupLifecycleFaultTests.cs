@@ -148,6 +148,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             Path.GetFullPath(remainingFolder));
         Assert.Empty(Directory.EnumerateFiles(projectBackupRoot, ".vaultsync_inprogress", SearchOption.AllDirectories));
         Assert.Empty(Directory.EnumerateFiles(projectBackupRoot, ".vaultsync_resume.json", SearchOption.AllDirectories));
+        AssertArchiveStagingCleaned(dbPath);
     }
 
     [Theory]
@@ -198,6 +199,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         Assert.True(Directory.Exists(projectBackupRoot));
         Assert.Empty(Directory.GetDirectories(projectBackupRoot));
         Assert.Empty(Directory.EnumerateFiles(projectBackupRoot, ".vaultsync_inprogress", SearchOption.AllDirectories));
+        AssertArchiveStagingCleaned(dbPath);
     }
 
     [Fact]
@@ -290,6 +292,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         Assert.Equal(
             Path.GetFullPath(knownGoodFolder),
             Path.GetFullPath(Assert.Single(Directory.GetDirectories(Path.GetDirectoryName(knownGoodFolder)!))));
+        AssertArchiveStagingCleaned(dbPath);
     }
 
     [Fact]
@@ -334,6 +337,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         Assert.Empty(repo.GetBackupsForProject(project.Id));
         string projectFolder = Path.Combine(backupRoot, BackupService.GetProjectBackupFolderName(project.Name));
         Assert.Empty(Directory.GetDirectories(projectFolder));
+        AssertArchiveStagingCleaned(dbPath);
     }
 
     [Fact]
@@ -412,6 +416,15 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         {
             File.Delete(scanCachePath);
         }
+    }
+
+    private static void AssertArchiveStagingCleaned(string dbPath)
+    {
+        string stagingRoot = Path.Combine(Path.GetDirectoryName(dbPath)!, ".vaultsync", "archive-staging");
+        // Require evidence that the private staging location was actually used;
+        // merely asserting absence would also pass if the old temp path returned.
+        Assert.True(Directory.Exists(stagingRoot));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(stagingRoot));
     }
 
     private Project CreateProject(SqliteRepository repo, bool encrypted)
