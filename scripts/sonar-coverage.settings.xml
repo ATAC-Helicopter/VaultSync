@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Configuration>
   <CodeCoverage>
-    <!-- Avalonia 12.2 generated AXAML metadata contains XML-invalid control
-         characters. Sonar already excludes src/VaultSync.UI/** from coverage.
-         Exclude only its assembly from Microsoft XML collection; all UI tests,
-         static analysis, Core/CLI/native recovery coverage and gates remain. -->
-    <ModulePaths>
+    <!-- Avalonia 12.2 emits XML-invalid control characters in generated AXAML
+         type names, including RecoveryController. Exclude generated documents
+         and invalid metadata names, not product assemblies or authored C#.
+         Keep the existing Sonar coverage and native recovery gates unchanged. -->
+    <Sources>
       <Exclude>
-        <ModulePath>(^|[/\\])VaultSync\.UI\.dll$</ModulePath>
+        <Source>.*\.axaml$</Source>
       </Exclude>
-    </ModulePaths>
+    </Sources>
+    <Functions>
+      <Exclude>
+        <Function>.*[\x01-\x08\x0B\x0C\x0E-\x1F].*</Function>
+      </Exclude>
+    </Functions>
   </CodeCoverage>
 </Configuration>
