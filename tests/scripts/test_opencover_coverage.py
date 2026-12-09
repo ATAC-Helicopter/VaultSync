@@ -1,4 +1,9 @@
+import contextlib
 import importlib.util
+import io
+import runpy
+import sys
+from unittest import mock
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,3 +56,44 @@ class OpenCoverTests(unittest.TestCase):
     def test_rejects_microsoft_report(self):
         with self.assertRaises(ValueError):
             self.validate('<results/>')
+
+    def test_missing_summary_and_invalid_totals(self):
+        for xml in ('<CoverageSession/>', report('', visited=3)):
+            with self.subTest(xml=xml), self.assertRaises(ValueError):
+                self.validate(xml)
+
+    def test_main_success_and_usage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'coverage.xml'
+            path.write_text(report(module('VaultSync.Core') + module('VaultSync.RecoveryController')),
+                            encoding='utf-8')
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(0, VALIDATOR.main([str(path)]))
+            self.assertIn('OpenCover: 2/2', output.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(2, VALIDATOR.main([]))
+        self.assertIn('Usage:', error.getvalue())
+
+    def test_main_rejects_missing_malformed_and_empty_reports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'coverage.xml'
+            for xml in (None, '<broken', report('', visited=0)):
+                with self.subTest(xml=xml):
+                    if xml is not None:
+                        path.write_text(xml, encoding='utf-8')
+                    with contextlib.redirect_stderr(io.StringIO()) as error:
+                        self.assertEqual(1, VALIDATOR.main([str(path)]))
+                    self.assertIn('OpenCover refused:', error.getvalue())
+
+    def test_command_entrypoint(self):
+        with mock.patch.object(sys, 'argv', [str(SPEC.origin)]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exit:
+                runpy.run_path(SPEC.origin, run_name='__main__')
+        self.assertEqual(2, exit.exception.code)
+
+    def test_rejects_non_source_and_invalid_line(self):
+        for core in (module('VaultSync.Core').replace('Example.cs', 'Example.axaml'),
+                     module('VaultSync.Core').replace('sl="1"', 'sl="0"'),
+                     module('VaultSync.Core').replace('/repo/src/VaultSync.Core/', '/repo/other/')):
+            with self.subTest(core=core), self.assertRaises(ValueError):
+                self.validate(report(core + module('VaultSync.RecoveryController')))
