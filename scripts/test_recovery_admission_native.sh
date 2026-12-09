@@ -123,7 +123,7 @@ mount -o remount,bind,ro "$root"
 # Serviced .NET uses XDG_RUNTIME_DIR for named-mutex IPC. The clean chroot has
 # no user profile fallback; keep IPC in the same owned tmpfs on both sides.
 export DOTNET_CLI_HOME=/tmp/cli-home TMPDIR=/tmp XDG_RUNTIME_DIR=/tmp/runtime
-"$coverage" collect -f xml -o "$results/coverage-admission.xml" \
+"$coverage" collect --settings "$repo/scripts/sonar-coverage.settings.xml" -f xml -o "$results/coverage-admission.xml" \
   /usr/sbin/chroot "$root" "$dotnet" vstest "$repo/tests/VaultSync.Core.Tests/bin/Release/net10.0/VaultSync.Core.Tests.dll" \
   --TestCaseFilter:FullyQualifiedName~LinuxRecoveryAdmissionNativeTests \
   '--logger:trx;LogFileName=native-admission.trx' --ResultsDirectory:/results

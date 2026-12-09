@@ -97,7 +97,7 @@ mkdir -m 700 /srv/vaultsync-recovery
 mount --bind "$scratch/store" /srv/vaultsync-recovery
 [[ $(stat -c '%d:%i' -- "$scratch/store") == $(stat -c '%d:%i' /srv/vaultsync-recovery) ]]
 cd -- "$repo"
-"$coverage" collect -f xml -o "$results/coverage-native.xml" \
+"$coverage" collect --settings "$repo/scripts/sonar-coverage.settings.xml" -f xml -o "$results/coverage-native.xml" \
   "$dotnet" test "$repo/tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj" \
   --configuration Release --no-build --no-restore \
   --filter FullyQualifiedName~LinuxRecoveryStorageNativeTests \

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Configuration>
+  <CodeCoverage>
+    <!-- Avalonia 12.2 generated AXAML metadata contains XML-invalid control
+         characters. Sonar already excludes src/VaultSync.UI/** from coverage.
+         Exclude only its assembly from Microsoft XML collection; all UI tests,
+         static analysis, Core/CLI/native recovery coverage and gates remain. -->
+    <ModulePaths>
+      <Exclude>
+        <ModulePath>(^|[/\\])VaultSync\.UI\.dll$</ModulePath>
+      </Exclude>
+    </ModulePaths>
+  </CodeCoverage>
+</Configuration>

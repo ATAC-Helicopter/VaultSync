@@ -140,6 +140,7 @@ jobs:
         run: >
           dotnet-coverage collect
           "dotnet test tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj --configuration Release --no-build"
+          --settings scripts/sonar-coverage.settings.xml
           -f xml
           -o "${{ runner.temp }}/coverage-main.xml"
 
