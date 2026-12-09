@@ -1,19 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Configuration>
   <CodeCoverage>
-    <!-- Avalonia 12.2 emits XML-invalid control characters in generated AXAML
-         type names, including RecoveryController. Exclude generated documents
-         and invalid metadata names, not product assemblies or authored C#.
-         Keep the existing Sonar coverage and native recovery gates unchanged. -->
-    <Sources>
-      <Exclude>
-        <Source>.*\.axaml$</Source>
-      </Exclude>
-    </Sources>
-    <Functions>
-      <Exclude>
-        <Function>.*[\x01-\x08\x0B\x0C\x0E-\x1F].*</Function>
-      </Exclude>
-    </Functions>
+    <!-- These two native collectors qualify Core storage/admission methods.
+         The full-suite OpenCover report retains all authored product C#.
+         Do not serialize Avalonia-generated metadata in the native reports. -->
+    <ModulePaths>
+      <Include>
+        <ModulePath>.*VaultSync\.Core\.dll$</ModulePath>
+      </Include>
+    </ModulePaths>
   </CodeCoverage>
 </Configuration>
