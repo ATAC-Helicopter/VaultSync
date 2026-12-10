@@ -6,6 +6,7 @@
 - [VS-1898] Install verified AppImage updates at a persistent path, repair launcher handoff and use the persistent executable for launch at login.
 ### Maintenance
 - [VS-1898] Align storage, CLI, rendering, test and CI dependencies with the 1.9.0 candidate while retaining .NET 10 LTS.
+- [VS-1898] Restore OpenCover reporting for Sonar while retaining C# coverage and validation (#908).
 
 ## [1.8.10] - 2026-11-15
 ### Security
