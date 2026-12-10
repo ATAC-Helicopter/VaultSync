@@ -33,7 +33,7 @@ See [engineering workflow](ENGINEERING_WORKFLOW.md) and [security](../SECURITY.m
   family releases remain unscheduled until their predecessor is qualified.
 
 ## Prerequisites
-- Serviced .NET 10 SDK from `global.json` (currently 10.0.404 on the 1.9 preparation branch), with embedded
+- Serviced .NET 10 SDK from `global.json` (currently 10.0.405 on the 1.9 preparation branch), with embedded
   runtime verification against the [runtime security contract](RUNTIME_SECURITY.md)
 - Inno Setup (Windows installer)
 - Repo version/changelog already updated for the target release

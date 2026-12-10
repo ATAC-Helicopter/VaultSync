@@ -19,7 +19,7 @@ class MacosQaPackageTests(unittest.TestCase):
         for name in qa.REQUIRED:
             (self.source / name).write_bytes(b"\xcf\xfa\xed\xfe")
         (self.source / "VaultSync.UI").chmod(0o755)
-        self.runtime("10.0.15")
+        self.runtime("10.0.16")
         self.output = self.root / "Recovery QA.app"
 
     def tearDown(self):
@@ -58,10 +58,10 @@ class MacosQaPackageTests(unittest.TestCase):
         self.assertEqual(sentinel.read_text(), "existing package")
 
     def test_incomplete_wrong_platform_old_and_framework_dependent_inputs_refuse(self):
-        self.runtime("10.0.12")
+        self.runtime("10.0.15")
         with self.assertRaises(ValueError):
             self.validate()
-        self.runtime("10.0.15")
+        self.runtime("10.0.16")
         (self.source / "VaultSync.UI").write_bytes(b"\x7fELF")
         with self.assertRaises(ValueError):
             self.validate()
