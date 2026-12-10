@@ -8,8 +8,11 @@
 
 ## Scope
 
+- Apply the December .NET security servicing update. The runtime floor is 10.0.16 and the SDK baseline is 10.0.405 (VS-1997, #787).
 - Dual-owner updater validation for the exact official repository identities; historical manifest compatibility without relaxing tag, size, SHA-256 or asset identity checks.
 - BUG-19059 backport from #903, credited to @ameenalqershi; new regression tests on this branch require separate execution.
+- BUG-19055 backport from 1.9.0 for automatic verification of stored folders and ZIPs against the backup’s own snapshot.
+- Recover from an archive upload I/O error through the existing single-stream retry. Regression tests exercise a damaged partial archive and a persistent failure.
 - Persistent, verified AppImage install and autostart backport from Beta 3 (#899).
 - Reconcile Dependabot with #736: Avalonia 12.2.1 (including the 1.8.x Inter font), SkiaSharp 4.159.0 and HarfBuzzSharp 15.0.0.100 across all pinned native RIDs; Microsoft.Data.Sqlite, ProtectedData and System.Drawing.Common 11.0.0; Spectre.Console.Cli 0.57.2. Retain Dapper 2.1.100, coverlet 10.1.1, Test SDK 18.12.0, xUnit analyzers 2.4.0 and CodeQL 4.39.5; align setup-java 6.3.0, upload-artifact 7.0.2 and download-artifact 8.0.2. Runtime stays .NET 10; retain 1.8.x LiveCharts and app behavior. Refs #733, #855, #879, #880, #762, #894, #896, #897, #900 and #901. All newly aligned versions are candidates, not qualified releases.
 - No whole-disk recovery, schema or backup-format changes.

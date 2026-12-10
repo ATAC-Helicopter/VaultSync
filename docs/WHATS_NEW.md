@@ -2,12 +2,25 @@
 
 ## [1.8.11]
 
-Maintenance candidate: no release assets are published or qualified by this preparation alone.
+VaultSync 1.8.11 focuses on more reliable backup verification and smoother desktop updates. Existing backups and project settings carry forward.
 
-- Refresh deferred snapshot hashes when a file changes, avoiding stale verification references.
-- Keep verified Linux AppImage updates in a persistent location, with corrected relaunch and launch-at-login handling.
-- Prepare the updater to accept the official VaultSync release assets both before and after the planned GitHub organization transfer. Integrity and exact tag checks remain mandatory.
-- Refresh storage, CLI, rendering and CI dependencies, keeping .NET 10 LTS; cross-platform compatibility is subject to qualification. No disk recovery features or backup-format changes are introduced.
+### More reliable backup verification
+
+- Automatic verification checks a folder or ZIP backup against the snapshot recorded for that backup. A newer snapshot from the same project no longer changes what the verifier expects to find.
+- Changed files get fresh hashes during deferred hashing. Unchanged files can still reuse their previous hashes.
+- Missing or changed content is reported as a verification failure. Automatic byte verification skips encrypted archives, which require a separate check with credentials.
+- If parallel upload of a backup archive encounters an I/O error, VaultSync retries with a single stream. A failed retry leaves the backup incomplete.
+- Previous backups keep their recorded hashes. The change to deferred hashing applies when creating new snapshots.
+
+### Linux AppImage updates
+
+- VaultSync installs the verified AppImage to a persistent location, including when you start the update from a temporary copy.
+- Restart and launch at login use the installed AppImage. Paths with spaces and other special characters are handled when creating the login launcher.
+
+### Update availability and compatibility
+
+- The updater recognizes official releases under both the current GitHub owner and FG Labs. It verifies the release tag, asset name, file size, and SHA-256 digest before installation.
+- The maintenance update refreshes the desktop rendering stack, SQLite integration, CLI dependencies, and Windows platform libraries. VaultSync includes the December .NET 10 LTS security update (10.0.16) and continues to use the existing backup formats.
 
 ## [1.8.10]
 

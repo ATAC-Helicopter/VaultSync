@@ -1,8 +1,12 @@
 ﻿# Changelog
 ## [1.8.11] - Unreleased
+### Security
+- [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
 ### Fixed
 - [VS-1898] Preserve updater continuity across the planned repository transfer to FGLabs-dev; keep exact release asset identities, sizes and SHA-256 validation.
 - [VS-1898] Backport deferred snapshot hash freshness checks for changed files (BUG-19059, #903; @ameenalqershi).
+- [VS-1898] Verify stored folder and ZIP backups against their own snapshot and surface integrity failures (BUG-19055, #876).
+- [VS-1898] Retry parallel archive transfers in a single stream after an I/O error. Recoverable errors preserve the final ZIP bytes, and persistent errors prevent backup publication.
 - [VS-1898] Install verified AppImage updates at a persistent path, repair launcher handoff and use the persistent executable for launch at login.
 ### Maintenance
 - [VS-1898] Align storage, CLI, rendering, test and CI dependencies with the 1.9.0 candidate while retaining .NET 10 LTS.
