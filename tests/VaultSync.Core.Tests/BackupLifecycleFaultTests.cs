@@ -430,6 +430,44 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(false, "Compressing")]
+    [InlineData(true, "Encrypting archive")]
+    [InlineData(false, "Uploading archive")]
+    [InlineData(true, "Uploading archive")]
+    public async Task ArchivePhaseIOException_CleansStagingWithoutPublishingBackup(bool encrypted, string phase)
+    {
+        string dbPath = Path.Combine(_tempDir.Path, "phase-failure.db");
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        Project project = CreateProject(repo, encrypted);
+        await File.WriteAllBytesAsync(Path.Combine(project.RootPath, "payload.bin"),
+            RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
+        string backupRoot = Path.Combine(_tempDir.Path, "phase-failure-backups");
+        Directory.CreateDirectory(backupRoot);
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(encrypted), dbPath));
+
+        string? observedStage = null;
+        IOException error = await Assert.ThrowsAnyAsync<IOException>(() => service.RunBackupAsync(
+            project, backupRoot, isAuto: false, useArchiveMode: true,
+            archiveUploadBufferBytes: 256 * 1024, enableCheckpointedRetry: false,
+            progressCallback: (_, _, status) =>
+            {
+                if (observedStage is not null || !status.Contains(phase, StringComparison.Ordinal))
+                    return;
+                observedStage = ObserveActiveArchiveStage(dbPath);
+                throw new IOException("Synthetic archive phase I/O fault");
+            }));
+
+        Assert.NotNull(observedStage);
+        Assert.Contains("Synthetic archive phase I/O fault", error.ToString(), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(observedStage));
+        AssertArchiveStagingCleaned(dbPath);
+        Assert.Empty(repo.GetBackupsForProject(project.Id));
+        string projectFolder = Path.Combine(backupRoot, BackupService.GetProjectBackupFolderName(project.Name));
+        Assert.Empty(Directory.GetDirectories(projectFolder));
+    }
+
     private static string ObserveActiveArchiveStage(string dbPath)
     {
         string stagingRoot = Path.Combine(Path.GetDirectoryName(dbPath)!, ".vaultsync", "archive-staging");
