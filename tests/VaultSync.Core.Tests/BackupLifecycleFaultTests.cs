@@ -538,6 +538,61 @@ public sealed class BackupLifecycleFaultTests : IDisposable
     private static void WaitForArchiveTestGate(Task gate) =>
         gate.WaitAsync(TimeSpan.FromSeconds(60)).GetAwaiter().GetResult();
 
+    [Fact]
+    public async Task ArchiveCleanupBlockedByFilesystem_CancelledBackupIsNotPublished()
+    {
+        string dbPath = Path.Combine(_tempDir.Path, "blocked-cleanup.db");
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        Project project = CreateProject(repo, encrypted: false);
+        await File.WriteAllBytesAsync(Path.Combine(project.RootPath, "blocked-cleanup.bin"),
+            RandomNumberGenerator.GetBytes(2 * 1024 * 1024));
+        string backupRoot = Path.Combine(_tempDir.Path, "blocked-cleanup-backups");
+        Directory.CreateDirectory(backupRoot);
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(false), dbPath));
+        string? stage = null;
+        FileStream? lockedWitness = null;
+        try
+        {
+            BackupService.BackupRunResult result = await service.RunBackupAsync(
+                project, backupRoot, isAuto: false, useArchiveMode: true,
+                progressCallback: (_, _, status) =>
+                {
+                    if (stage is not null || !status.Contains("Compressing", StringComparison.Ordinal))
+                        return;
+                    stage = ObserveActiveArchiveStage(dbPath);
+                    string witness = Path.Combine(stage, "cleanup-witness");
+                    if (OperatingSystem.IsWindows())
+                        lockedWitness = new FileStream(witness, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    else
+                    {
+                        File.WriteAllText(witness, "owned test fixture");
+                        File.SetUnixFileMode(stage, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                    }
+                    service.CancelBackup(project.Id);
+                });
+            Assert.True(result.Cancelled);
+            Assert.NotNull(stage);
+            Assert.Empty(repo.GetBackupsForProject(project.Id));
+            // Characterization: a real filesystem denial leaves staging behind.
+            // Do not mistake a swallowed deletion exception for successful cleanup.
+            Assert.True(Directory.Exists(stage));
+            Assert.True(File.Exists(Path.Combine(stage, "cleanup-witness")));
+        }
+        finally
+        {
+            lockedWitness?.Dispose();
+            if (stage is not null && Directory.Exists(stage))
+            {
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(stage,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                Directory.Delete(stage, recursive: true);
+            }
+        }
+        AssertArchiveStagingCleaned(dbPath);
+    }
+
     private static string ObserveActiveArchiveStage(string dbPath)
     {
         string stagingRoot = Path.Combine(Path.GetDirectoryName(dbPath)!, ".vaultsync", "archive-staging");
