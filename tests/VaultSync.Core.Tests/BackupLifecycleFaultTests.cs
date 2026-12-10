@@ -116,6 +116,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(project.RootPath, "changed.bin"), changedPayload);
 
         bool cancelledDuringCompression = false;
+        string? observedStage = null;
         BackupService.BackupRunResult interrupted = await service.RunBackupAsync(
             project,
             backupRoot,
@@ -125,6 +126,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
                 if (cancelledDuringCompression || !status.Contains("Compressing", StringComparison.Ordinal))
                     return;
 
+                observedStage = ObserveActiveArchiveStage(dbPath);
                 cancelledDuringCompression = true;
                 service.CancelBackup(project.Id);
             },
@@ -132,6 +134,8 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             enableCheckpointedRetry: true);
 
         Assert.True(cancelledDuringCompression);
+        Assert.NotNull(observedStage);
+        Assert.False(Directory.Exists(observedStage));
         Assert.True(interrupted.Cancelled);
         Assert.Equal(0, interrupted.BackupId);
 
@@ -266,6 +270,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             Path.Combine(project.RootPath, "changed-upload.bin"),
             RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
         bool cancelledDuringUpload = false;
+        string? observedStage = null;
         BackupService.BackupRunResult interrupted = await service.RunBackupAsync(
             project,
             backupRoot,
@@ -275,6 +280,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
                 if (cancelledDuringUpload || !status.Contains("Uploading archive", StringComparison.Ordinal))
                     return;
 
+                observedStage = ObserveActiveArchiveStage(dbPath);
                 cancelledDuringUpload = true;
                 service.CancelBackup(project.Id);
             },
@@ -284,6 +290,8 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             enableCheckpointedRetry: true);
 
         Assert.True(cancelledDuringUpload);
+        Assert.NotNull(observedStage);
+        Assert.False(Directory.Exists(observedStage));
         Assert.True(interrupted.Cancelled);
         Assert.Equal(0, interrupted.BackupId);
         Backup remaining = Assert.Single(repo.GetBackupsForProject(project.Id));
@@ -312,6 +320,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             new FixedConfigStore(CreateConfig(encrypted: false), dbPath));
 
         bool destinationRemoved = false;
+        string? observedStage = null;
         await Assert.ThrowsAnyAsync<IOException>(() => service.RunBackupAsync(
             project,
             backupRoot,
@@ -321,6 +330,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
                 if (destinationRemoved || percent < 100 || !status.Contains("Uploading archive", StringComparison.Ordinal))
                     return;
 
+                observedStage = ObserveActiveArchiveStage(dbPath);
                 destinationRemoved = true;
                 string projectBackupRoot = Path.Combine(
                     backupRoot,
@@ -334,6 +344,8 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             enableCheckpointedRetry: false));
 
         Assert.True(destinationRemoved);
+        Assert.NotNull(observedStage);
+        Assert.False(Directory.Exists(observedStage));
         Assert.Empty(repo.GetBackupsForProject(project.Id));
         string projectFolder = Path.Combine(backupRoot, BackupService.GetProjectBackupFolderName(project.Name));
         Assert.Empty(Directory.GetDirectories(projectFolder));
@@ -416,6 +428,14 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         {
             File.Delete(scanCachePath);
         }
+    }
+
+    private static string ObserveActiveArchiveStage(string dbPath)
+    {
+        string stagingRoot = Path.Combine(Path.GetDirectoryName(dbPath)!, ".vaultsync", "archive-staging");
+        string runDirectory = Assert.Single(Directory.EnumerateDirectories(stagingRoot));
+        Assert.NotEmpty(Directory.EnumerateFiles(runDirectory));
+        return runDirectory;
     }
 
     private static void AssertArchiveStagingCleaned(string dbPath)
