@@ -16,6 +16,13 @@ are staged: beta 1 Linux, beta 2 adds Windows, beta 3 adds macOS. This supersede
 older all-disk-platforms-in-beta-1 statements below, without waiving complete
 installed Linux workflows, qualified profiles or shared release gates.
 
+## 1.8.11 maintenance backport
+
+Carry forward the single-stream fallback for parallel archive I/O failures and
+the updater qualification checks for both official GitHub owners. Archive and
+snapshot verification fixes from #876 and #903 are included in this branch.
+The published stable predecessor remains 1.8.10 until 1.8.11 ships.
+
 ## Beta 1 virtual Linux profile qualification — 2026-11-18
 
 The same source `e84715a5` built the standalone capture and graphical

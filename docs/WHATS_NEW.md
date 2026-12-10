@@ -147,6 +147,28 @@ credentials or user/device identifiers. Existing logs and text crash reports are
 not uploaded automatically. Reception requires the configured companion service;
 see [fields, retention and delivery limits](PRODUCT_DIAGNOSTICS.md).
 
+## [1.8.11]
+
+VaultSync 1.8.11 focuses on more reliable backup verification and smoother desktop updates. Existing backups and project settings carry forward.
+
+### More reliable backup verification
+
+- Automatic verification checks a folder or ZIP backup against the snapshot recorded for that backup. A newer snapshot from the same project no longer changes what the verifier expects to find.
+- Changed files get fresh hashes during deferred hashing. Unchanged files can still reuse their previous hashes.
+- Missing or changed content is reported as a verification failure. Automatic byte verification skips encrypted archives, which require a separate check with credentials.
+- If parallel upload of a backup archive encounters an I/O error, VaultSync retries with a single stream. A failed retry leaves the backup incomplete.
+- Previous backups keep their recorded hashes. The change to deferred hashing applies when creating new snapshots.
+
+### Linux AppImage updates
+
+- VaultSync installs the verified AppImage to a persistent location, including when you start the update from a temporary copy.
+- Restart and launch at login use the installed AppImage. Paths with spaces and other special characters are handled when creating the login launcher.
+
+### Update availability and compatibility
+
+- The updater recognizes official releases under both the current GitHub owner and FG Labs. It verifies the release tag, asset name, file size, and SHA-256 digest before installation.
+- The maintenance update refreshes the desktop rendering stack, SQLite integration, CLI dependencies, and Windows platform libraries. VaultSync continues to use .NET 10 LTS and the existing backup formats.
+
 ## [1.8.10]
 
 VaultSync 1.8.10 was published on 2026-11-15 from the 1.8.9 stable baseline. It focuses on safer everyday operations, more reliable exclusions and refreshed dependencies. Disk cloning and bootable recovery remain part of the separate 1.9 development cycle.
