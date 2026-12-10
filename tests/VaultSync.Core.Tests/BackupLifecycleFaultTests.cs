@@ -593,6 +593,46 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         AssertArchiveStagingCleaned(dbPath);
     }
 
+    [ArchiveStagingLabFact("VAULTSYNC_QA_STAGING_TMPFS")]
+    public async Task ArchiveStagingLinuxLab_RealVolumeExhaustionCleansLocalStaging()
+    {
+        string mount = Path.GetFullPath(Environment.GetEnvironmentVariable("VAULTSYNC_QA_STAGING_TMPFS")!);
+        DriveInfo drive = Assert.Single(DriveInfo.GetDrives().Where(d =>
+            string.Equals(Path.TrimEndingDirectorySeparator(d.RootDirectory.FullName),
+                Path.TrimEndingDirectorySeparator(mount), StringComparison.Ordinal)));
+        Assert.Equal("tmpfs", drive.DriveFormat);
+        Assert.InRange(drive.TotalSize, 4L * 1024 * 1024, 12L * 1024 * 1024);
+        string isolatedRoot = Path.Combine(mount, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(isolatedRoot);
+        try
+        {
+            string dbPath = Path.Combine(_tempDir.Path, "quota.db");
+            string stagingDbPath = Path.Combine(isolatedRoot, "config-location.db");
+            SqliteRepository repo = TestRepository.Create(dbPath);
+            Project project = CreateProject(repo, encrypted: false);
+            string payload = Path.Combine(project.RootPath, "quota.bin");
+            await File.WriteAllBytesAsync(payload, RandomNumberGenerator.GetBytes(16 * 1024 * 1024));
+            byte[] originalHash = SHA256.HashData(await File.ReadAllBytesAsync(payload));
+            string backupRoot = Path.Combine(_tempDir.Path, "quota-backups");
+            Directory.CreateDirectory(backupRoot);
+            var service = new BackupService(repo, CreateSecretService(),
+                new FixedConfigStore(CreateConfig(false), stagingDbPath));
+            IOException error = await Assert.ThrowsAnyAsync<IOException>(() => service.RunBackupAsync(
+                project, backupRoot, isAuto: false, useArchiveMode: true, enableCheckpointedRetry: false));
+
+            Assert.Contains("No space left on device", error.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(repo.GetBackupsForProject(project.Id));
+            AssertArchiveStagingCleaned(stagingDbPath);
+            Assert.Equal(originalHash, SHA256.HashData(await File.ReadAllBytesAsync(payload)));
+            string projectFolder = Path.Combine(backupRoot, BackupService.GetProjectBackupFolderName(project.Name));
+            Assert.Empty(Directory.GetDirectories(projectFolder));
+        }
+        finally
+        {
+            Directory.Delete(isolatedRoot, recursive: true);
+        }
+    }
+
     private static string ObserveActiveArchiveStage(string dbPath)
     {
         string stagingRoot = Path.Combine(Path.GetDirectoryName(dbPath)!, ".vaultsync", "archive-staging");
@@ -679,5 +719,15 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             return string.Empty;
         }
+    }
+}
+
+/// <summary>Explicitly reports unavailable opt-in native staging fixtures as skipped.</summary>
+public sealed class ArchiveStagingLabFactAttribute : FactAttribute
+{
+    public ArchiveStagingLabFactAttribute(string variable)
+    {
+        if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable)))
+            Skip = "Requires the dedicated Linux staging qualification fixture.";
     }
 }
