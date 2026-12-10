@@ -898,13 +898,12 @@ namespace VaultSync.UI.ViewModels
         {
             IsInstallerDownloading = true;
             PatchStatusMessage = L("Update.Installer.Downloading", "Downloading installer...");
+            DirectoryInfo? downloadDirectory = null;
             string? temporaryDownloadPath = null;
+            bool keepInstaller = false;
 
             try
             {
-                string downloadDir = Path.Combine(Path.GetTempPath(), "VaultSync", "updates");
-                Directory.CreateDirectory(downloadDir);
-
                 string fileName = string.IsNullOrWhiteSpace(installerName)
                     ? Path.GetFileName(installerUrl.LocalPath)
                     : installerName;
@@ -913,9 +912,13 @@ namespace VaultSync.UI.ViewModels
                     fileName = "VaultSync-Installer";
                 }
 
-                string tempPath = Path.Combine(downloadDir, $"{fileName}.download");
+                if (Path.GetFileName(fileName) != fileName || fileName is "." or "..")
+                    throw new InvalidDataException("Installer name is not a file name.");
+
+                downloadDirectory = Directory.CreateTempSubdirectory("vaultsync-update-");
+                string tempPath = Path.Combine(downloadDirectory.FullName, $"{fileName}.download");
                 temporaryDownloadPath = tempPath;
-                string finalPath = Path.Combine(downloadDir, fileName);
+                string finalPath = Path.Combine(downloadDirectory.FullName, fileName);
 
                 using HttpResponseMessage response = await s_installerClient.GetAsync(installerUrl, HttpCompletionOption.ResponseHeadersRead);
                 response.EnsureSuccessStatusCode();
@@ -927,7 +930,7 @@ namespace VaultSync.UI.ViewModels
                     throw new InvalidDataException("Installer size does not match trusted release metadata.");
 
                 await using (Stream contentStream = await response.Content.ReadAsStreamAsync())
-                await using (var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                await using (var fileStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     await CopyToWithProgressAsync(
                         contentStream,
@@ -948,13 +951,23 @@ namespace VaultSync.UI.ViewModels
                 if (!InstallerIntegrityVerifier.Verify(tempPath, expectedSize, expectedSha256))
                     throw new InvalidDataException("Installer failed its SHA-256 integrity check.");
 
-                File.Copy(tempPath, finalPath, overwrite: true);
-                File.Delete(tempPath);
-                EnsureInstallerLaunchPermissions(finalPath);
-
                 PatchStatusMessage = L("Update.Installer.Launching", "Launching installer...");
-
-                InstallerLaunchResult launchResult = await LaunchInstallerAsync(finalPath);
+                InstallerLaunchResult launchResult;
+                if (OperatingSystem.IsLinux() && finalPath.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase))
+                {
+                    string installed = LinuxAppImageInstallation.Install(tempPath, expectedSize, expectedSha256,
+                        LinuxAppImageInstallation.CurrentImage(),
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify));
+                    launchResult = new InstallerLaunchResult(true, true, true, true, installed);
+                }
+                else
+                {
+                    File.Copy(tempPath, finalPath, overwrite: true);
+                    File.Delete(tempPath);
+                    launchResult = await LaunchInstallerAsync(finalPath);
+                    keepInstaller = launchResult.Success;
+                }
                 if (!launchResult.Success)
                 {
                     PatchStatusMessage = L("Update.Installer.LaunchFailed", "Installer downloaded but could not be started.");
@@ -975,12 +988,12 @@ namespace VaultSync.UI.ViewModels
                 {
                     string completionMessage;
                     if (launchResult.RelaunchAfterShutdown)
-                        completionMessage = "Update ready. VaultSync will restart with the new version.";
+                        completionMessage = L("Update.Installer.ReadyToRestart", "Update ready. VaultSync will restart with the new version.");
                     else if (launchResult.Completed)
-                        completionMessage = "Update installed. VaultSync will close so the new version can start cleanly.";
+                        completionMessage = L("Update.Installer.Installed", "Update installed. VaultSync will close so the new version can start cleanly.");
                     else
-                        completionMessage = "Installer launched. VaultSync will close so setup can continue.";
-                    PatchStatusMessage = L("Update.Installer.Launched", completionMessage);
+                        completionMessage = L("Update.Installer.Launched", "Installer launched. VaultSync will close so setup can continue.");
+                    PatchStatusMessage = completionMessage;
                 }
                 if (launchResult.ShouldShutdown)
                 {
@@ -1011,6 +1024,14 @@ namespace VaultSync.UI.ViewModels
             finally
             {
                 TryDeleteInstallerTemporaryDownload(temporaryDownloadPath);
+                if (downloadDirectory is not null && !keepInstaller)
+                {
+                    try { downloadDirectory.Delete(recursive: true); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        DiagnosticsLogger.RecordException("Installer staging could not be removed", ex);
+                    }
+                }
                 IsInstallerDownloading = false;
             }
         }
@@ -1045,11 +1066,6 @@ namespace VaultSync.UI.ViewModels
             if (OperatingSystem.IsLinux() && installerPath.EndsWith(".deb", StringComparison.OrdinalIgnoreCase))
             {
                 return await RunDebianPackageInstallAsync(installerPath).ConfigureAwait(true);
-            }
-
-            if (OperatingSystem.IsLinux() && installerPath.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase))
-            {
-                return new InstallerLaunchResult(true, false, true, true, installerPath);
             }
 
             try
@@ -1178,6 +1194,8 @@ namespace VaultSync.UI.ViewModels
             };
             psi.ArgumentList.Add("-c");
             psi.ArgumentList.Add("while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec \"$2\"");
+            foreach (string variable in new[] { "APPIMAGE", "APPDIR", "OWD", "ARGV0" })
+                psi.Environment.Remove(variable);
             psi.ArgumentList.Add("vaultsync-relaunch");
             psi.ArgumentList.Add(currentProcessId.ToString(CultureInfo.InvariantCulture));
             psi.ArgumentList.Add(executablePath);
@@ -1267,25 +1285,6 @@ namespace VaultSync.UI.ViewModels
             return string.Equals(value, "1", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static void EnsureInstallerLaunchPermissions(string installerPath)
-        {
-            if (!OperatingSystem.IsLinux() || !installerPath.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase))
-                return;
-
-            try
-            {
-                File.SetUnixFileMode(
-                    installerPath,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
-                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-            }
-            catch (Exception ex)
-            {
-                DiagnosticsLogger.Record($"AppImage permission update failed: {ex.GetType().Name} - {ex.Message}");
-            }
         }
 
         private static void ShutdownForInstallerLaunch()

@@ -16,11 +16,13 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 
 REPOSITORY = "ATAC-Helicopter/VaultSync"
+OFFICIAL_REPOSITORIES = (REPOSITORY, "FGLabs-dev/VaultSync")
 APP_BUNDLE = "VaultSync.app"
 HELPER_LOG = "patch-helper.log"
 
@@ -58,14 +60,21 @@ def download_base(version, name, destination):
         headers=api_headers)
     with urllib.request.urlopen(request, timeout=60) as response:
         release = json.load(response)
-    asset = next(asset for asset in release["assets"] if asset["name"] == name)
-    expected_url = f"https://github.com/{REPOSITORY}/releases/download/v{version}/{name}"
-    if asset["browser_download_url"] != expected_url:
+    matches = [asset for asset in release["assets"] if asset["name"] == name]
+    if len(matches) != 1:
+        raise ValueError("Expected exactly one released base asset")
+    asset = matches[0]
+    expected_urls = {
+        f"https://github.com/{repository}/releases/download/v{version}/{urllib.parse.quote(name, safe='')}"
+        for repository in OFFICIAL_REPOSITORIES
+    }
+    asset_url = asset["browser_download_url"]
+    if asset_url not in expected_urls:
         raise ValueError("Unexpected base asset URL")
     digest = asset.get("digest", "")
     if not digest.startswith("sha256:") or len(digest) != 71:
         raise ValueError("Released base has no trusted GitHub SHA-256")
-    request = urllib.request.Request(expected_url, headers=headers)
+    request = urllib.request.Request(asset_url, headers=headers)
     with urllib.request.urlopen(request, timeout=120) as response, destination.open("wb") as output:
         shutil.copyfileobj(response, output)
     if destination.stat().st_size != asset["size"] or sha256(destination) != digest[7:]:

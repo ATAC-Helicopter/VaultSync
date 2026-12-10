@@ -275,6 +275,41 @@ public sealed class ReleaseManifestVerifierTests
             invalidJson, invalidManifest, invalidHash, Tag, false, [invalidManifest]));
     }
 
+    [Theory]
+    [InlineData("ATAC-Helicopter", "ATAC-Helicopter")]
+    [InlineData("ATAC-Helicopter", "FGLabs-dev")]
+    [InlineData("FGLabs-dev", "FGLabs-dev")]
+    [InlineData("FGLabs-dev", "ATAC-Helicopter")]
+    public void MigrationManifest_AcceptsOnlyOfficialOwnerAliases(string manifestOwner, string apiOwner)
+    {
+        string json = CreateManifest().Replace("ATAC-Helicopter", manifestOwner, StringComparison.Ordinal);
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
+        string digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        List<GitHubUpdateService.GitHubAsset> published = CreateGitHubAssets(bytes.Length, digest)
+            .Select(asset => new GitHubUpdateService.GitHubAsset
+            {
+                Name = asset.Name,
+                BrowserDownloadUrl = asset.BrowserDownloadUrl?.Replace("ATAC-Helicopter", apiOwner, StringComparison.Ordinal),
+                Size = asset.Size,
+                Digest = asset.Digest
+            }).ToList();
+        Assert.True(GitHubUpdateService.TryGetReleaseManifestAsset(published, Tag, out var descriptor, out _, out var hash));
+        Assert.NotNull(descriptor);
+        Assert.NotNull(hash);
+        Assert.Single(GitHubUpdateService.ValidateDownloadedReleaseManifest(bytes, descriptor!, hash!, Tag, false, published)!);
+    }
+
+    [Theory]
+    [InlineData("https://github.com/other/VaultSync/releases/download/v1.8.7/asset")]
+    [InlineData("https://github.com/FGLabs-dev/VaultSync-copy/releases/download/v1.8.7/asset")]
+    [InlineData("https://github.com/FGLabs-dev/VaultSync/releases/download/v1.8.7/asset?x=1")]
+    [InlineData("https://github.com/FGLabs-dev/VaultSync/releases/download/v1.8.7/asset#x")]
+    [InlineData("https://someone@github.com/FGLabs-dev/VaultSync/releases/download/v1.8.7/asset")]
+    public void MigrationAsset_RejectsUntrustedUrls(string url)
+    {
+        Assert.False(GitHubUpdateService.TryGetTrustedReleaseAssetUri(url, out _));
+    }
+
     private static string CreateManifest()
     {
         var manifest = new

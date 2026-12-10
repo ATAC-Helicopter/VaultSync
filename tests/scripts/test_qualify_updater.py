@@ -165,6 +165,47 @@ class UpdaterQualificationTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "integrity"):
                             qualify_updater.download_base("1.8.8", "package.exe", target)
 
+    def test_released_base_accepts_both_exact_official_owners(self):
+        payload = b"released package"
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "package.exe"
+            for owner in ("ATAC-Helicopter", "FGLabs-dev"):
+                with self.subTest(owner=owner):
+                    url = f"https://github.com/{owner}/VaultSync/releases/download/v1.8.10/package.exe"
+                    asset = {"name": "package.exe", "size": len(payload),
+                             "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
+                             "browser_download_url": url}
+                    with mock.patch.object(qualify_updater.urllib.request, "urlopen", side_effect=[
+                            io.BytesIO(json.dumps({"assets": [asset]}).encode()),
+                            io.BytesIO(payload)]) as open_url:
+                        qualify_updater.download_base("1.8.10", "package.exe", target)
+                        self.assertEqual(payload, target.read_bytes())
+                        self.assertEqual(url, open_url.call_args_list[1].args[0].full_url)
+
+    def test_released_base_rejects_wrong_owner_tag_name_or_ambiguous_asset(self):
+        valid_url = "https://github.com/FGLabs-dev/VaultSync/releases/download/v1.8.10/package.exe"
+        asset = {"name": "package.exe", "size": 1, "digest": "sha256:" + "a" * 64,
+                 "browser_download_url": valid_url}
+        invalid_urls = (
+            valid_url.replace("FGLabs-dev", "other"),
+            valid_url.replace("VaultSync/", "VaultSync-copy/"),
+            valid_url.replace("v1.8.10", "v1.8.9"),
+            valid_url.replace("package.exe", "different.exe"),
+            valid_url + "?unexpected=1",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "package.exe"
+            cases = [[dict(asset, browser_download_url=url)] for url in invalid_urls]
+            cases.extend([[], [asset, asset]])
+            for assets in cases:
+                with self.subTest(assets=assets), mock.patch.object(
+                        qualify_updater.urllib.request, "urlopen",
+                        return_value=io.BytesIO(json.dumps({"assets": assets}).encode())) as open_url:
+                    with self.assertRaises(ValueError):
+                        qualify_updater.download_base("1.8.10", "package.exe", target)
+                    self.assertEqual(1, open_url.call_count)
+                    self.assertFalse(target.exists())
+
     def test_qualification_orchestration_on_each_native_host(self):
         for system in ("Windows", "Linux", "Darwin"):
             with self.subTest(system=system), tempfile.TemporaryDirectory() as temporary:
