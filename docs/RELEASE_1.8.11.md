@@ -8,6 +8,7 @@
 
 ## Scope
 
+- Apply the December .NET security servicing update. The runtime floor is 10.0.16 and the SDK baseline is 10.0.405 (VS-1997, #787).
 - Dual-owner updater validation for the exact official repository identities; historical manifest compatibility without relaxing tag, size, SHA-256 or asset identity checks.
 - BUG-19059 backport from #903, credited to @ameenalqershi; new regression tests on this branch require separate execution.
 - BUG-19055 backport from 1.9.0 for automatic verification of stored folders and ZIPs against the backup’s own snapshot.

@@ -20,7 +20,7 @@ VaultSync 1.8.11 focuses on more reliable backup verification and smoother deskt
 ### Update availability and compatibility
 
 - The updater recognizes official releases under both the current GitHub owner and FG Labs. It verifies the release tag, asset name, file size, and SHA-256 digest before installation.
-- The maintenance update refreshes the desktop rendering stack, SQLite integration, CLI dependencies, and Windows platform libraries. VaultSync continues to use .NET 10 LTS and the existing backup formats.
+- The maintenance update refreshes the desktop rendering stack, SQLite integration, CLI dependencies, and Windows platform libraries. VaultSync includes the December .NET 10 LTS security update (10.0.16) and continues to use the existing backup formats.
 
 ## [1.8.10]
 

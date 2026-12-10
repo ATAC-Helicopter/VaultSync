@@ -1,5 +1,7 @@
 ﻿# Changelog
 ## [1.8.11] - Unreleased
+### Security
+- [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
 ### Fixed
 - [VS-1898] Preserve updater continuity across the planned repository transfer to FGLabs-dev; keep exact release asset identities, sizes and SHA-256 validation.
 - [VS-1898] Backport deferred snapshot hash freshness checks for changed files (BUG-19059, #903; @ameenalqershi).
