@@ -116,7 +116,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(project.RootPath, "changed.bin"), changedPayload);
 
         bool cancelledDuringCompression = false;
-        string? observedStage = null;
+        string observedStage = null;
         BackupService.BackupRunResult interrupted = await service.RunBackupAsync(
             project,
             backupRoot,
@@ -270,7 +270,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             Path.Combine(project.RootPath, "changed-upload.bin"),
             RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
         bool cancelledDuringUpload = false;
-        string? observedStage = null;
+        string observedStage = null;
         BackupService.BackupRunResult interrupted = await service.RunBackupAsync(
             project,
             backupRoot,
@@ -320,7 +320,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             new FixedConfigStore(CreateConfig(encrypted: false), dbPath));
 
         bool destinationRemoved = false;
-        string? observedStage = null;
+        string observedStage = null;
         await Assert.ThrowsAnyAsync<IOException>(() => service.RunBackupAsync(
             project,
             backupRoot,
@@ -447,7 +447,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         var service = new BackupService(repo, CreateSecretService(),
             new FixedConfigStore(CreateConfig(encrypted), dbPath));
 
-        string? observedStage = null;
+        string observedStage = null;
         IOException error = await Assert.ThrowsAnyAsync<IOException>(() => service.RunBackupAsync(
             project, backupRoot, isAuto: false, useArchiveMode: true,
             archiveUploadBufferBytes: 256 * 1024, enableCheckpointedRetry: false,
@@ -492,7 +492,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         string stagingRoot = Path.Combine(_tempDir.Path, ".vaultsync", "archive-staging");
         var firstReady = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        string? secondStage = null;
+        string secondStage = null;
         Task<BackupService.BackupRunResult> firstRun = Task.Run(() => first.RunBackupAsync(
             firstProject, firstBackup, isAuto: false, useArchiveMode: true,
             progressCallback: (_, _, status) =>
@@ -550,8 +550,8 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         Directory.CreateDirectory(backupRoot);
         var service = new BackupService(repo, CreateSecretService(),
             new FixedConfigStore(CreateConfig(false), dbPath));
-        string? stage = null;
-        FileStream? lockedWitness = null;
+        string stage = null;
+        FileStream lockedWitness = null;
         try
         {
             BackupService.BackupRunResult result = await service.RunBackupAsync(
