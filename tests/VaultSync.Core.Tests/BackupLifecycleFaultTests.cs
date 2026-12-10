@@ -512,8 +512,8 @@ public sealed class BackupLifecycleFaultTests : IDisposable
                 {
                     if (secondStage is not null || !status.Contains("Compressing", StringComparison.Ordinal))
                         return;
-                    secondStage = Assert.Single(Directory.EnumerateDirectories(stagingRoot)
-                        .Where(path => !string.Equals(path, firstStage, StringComparison.Ordinal)));
+                    secondStage = Assert.Single(Directory.EnumerateDirectories(stagingRoot),
+                        path => !string.Equals(path, firstStage, StringComparison.Ordinal));
                     Assert.NotEmpty(Directory.EnumerateFiles(secondStage));
                     second.CancelBackup(secondProject.Id);
                 });
@@ -597,9 +597,9 @@ public sealed class BackupLifecycleFaultTests : IDisposable
     public async Task ArchiveStagingLinuxLab_RealVolumeExhaustionCleansLocalStaging()
     {
         string mount = Path.GetFullPath(Environment.GetEnvironmentVariable("VAULTSYNC_QA_STAGING_TMPFS")!);
-        DriveInfo drive = Assert.Single(DriveInfo.GetDrives().Where(d =>
+        DriveInfo drive = Assert.Single(DriveInfo.GetDrives(), d =>
             string.Equals(Path.TrimEndingDirectorySeparator(d.RootDirectory.FullName),
-                Path.TrimEndingDirectorySeparator(mount), StringComparison.Ordinal)));
+                Path.TrimEndingDirectorySeparator(mount), StringComparison.Ordinal));
         Assert.Equal("tmpfs", drive.DriveFormat);
         Assert.InRange(drive.TotalSize, 4L * 1024 * 1024, 12L * 1024 * 1024);
         string isolatedRoot = Path.Combine(mount, Guid.NewGuid().ToString("N"));
