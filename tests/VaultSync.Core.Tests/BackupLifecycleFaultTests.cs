@@ -468,6 +468,76 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         Assert.Empty(Directory.GetDirectories(projectFolder));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentArchiveOperations_CleanupDoesNotRemoveOtherActiveStaging(bool encrypted)
+    {
+        string firstDb = Path.Combine(_tempDir.Path, "first.db");
+        string secondDb = Path.Combine(_tempDir.Path, "second.db");
+        SqliteRepository firstRepo = TestRepository.Create(firstDb);
+        SqliteRepository secondRepo = TestRepository.Create(secondDb);
+        Project firstProject = CreateProject(firstRepo, encrypted);
+        Project secondProject = CreateProject(secondRepo, encrypted);
+        await File.WriteAllBytesAsync(Path.Combine(firstProject.RootPath, "concurrent.bin"),
+            RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
+        string firstBackup = Path.Combine(_tempDir.Path, "first-backup");
+        string secondBackup = Path.Combine(_tempDir.Path, "second-backup");
+        Directory.CreateDirectory(firstBackup);
+        Directory.CreateDirectory(secondBackup);
+        var first = new BackupService(firstRepo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(encrypted), firstDb));
+        var second = new BackupService(secondRepo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(encrypted), secondDb));
+        string stagingRoot = Path.Combine(_tempDir.Path, ".vaultsync", "archive-staging");
+        var firstReady = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? secondStage = null;
+        Task<BackupService.BackupRunResult> firstRun = Task.Run(() => first.RunBackupAsync(
+            firstProject, firstBackup, isAuto: false, useArchiveMode: true,
+            progressCallback: (_, _, status) =>
+            {
+                if (firstReady.Task.IsCompleted || !status.Contains("Compressing", StringComparison.Ordinal))
+                    return;
+                string active = ObserveActiveArchiveStage(firstDb);
+                firstReady.TrySetResult(active);
+                WaitForArchiveTestGate(releaseFirst.Task);
+            }));
+        try
+        {
+            string firstStage = await firstReady.Task.WaitAsync(TimeSpan.FromSeconds(45));
+            BackupService.BackupRunResult secondResult = await second.RunBackupAsync(
+                secondProject, secondBackup, isAuto: false, useArchiveMode: true,
+                progressCallback: (_, _, status) =>
+                {
+                    if (secondStage is not null || !status.Contains("Compressing", StringComparison.Ordinal))
+                        return;
+                    secondStage = Assert.Single(Directory.EnumerateDirectories(stagingRoot)
+                        .Where(path => !string.Equals(path, firstStage, StringComparison.Ordinal)));
+                    Assert.NotEmpty(Directory.EnumerateFiles(secondStage));
+                    second.CancelBackup(secondProject.Id);
+                });
+            Assert.True(secondResult.Cancelled);
+            Assert.NotNull(secondStage);
+            Assert.False(Directory.Exists(secondStage));
+            Assert.Equal(firstStage, Assert.Single(Directory.EnumerateDirectories(stagingRoot)));
+            Assert.NotEmpty(Directory.EnumerateFiles(firstStage));
+            Assert.Empty(secondRepo.GetBackupsForProject(secondProject.Id));
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            await firstRun.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+        BackupService.BackupRunResult firstResult = await firstRun;
+        Assert.False(firstResult.Cancelled);
+        Assert.Single(firstRepo.GetBackupsForProject(firstProject.Id));
+        AssertArchiveStagingCleaned(firstDb);
+    }
+
+    private static void WaitForArchiveTestGate(Task gate) =>
+        gate.WaitAsync(TimeSpan.FromSeconds(60)).GetAwaiter().GetResult();
+
     private static string ObserveActiveArchiveStage(string dbPath)
     {
         string stagingRoot = Path.Combine(Path.GetDirectoryName(dbPath)!, ".vaultsync", "archive-staging");
