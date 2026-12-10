@@ -12,11 +12,13 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 ### Changed
 
 - [VS-1998] Record interface stalls and recovery outside the UI thread.
+- [VS-1980] Restore Sonar coverage reporting with XML-compatible Avalonia helper names (coverage follow-up to #908).
 - [VS-1909] Refuse Apple APFS partitions in offline Linux capture and raw recovery.
 
 ### Fixed
 
 - [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
+- [BUG-19059] Recompute deferred backup hashes for changed files before verification.
 
 ## [1.9.0-beta.2] - 2026-11-26
 
