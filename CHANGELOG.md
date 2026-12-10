@@ -20,6 +20,10 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 - [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
 - [BUG-19059] Recompute deferred backup hashes for changed files before verification.
 
+### Security
+
+- [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
+
 ## [1.9.0-beta.2] - 2026-11-26
 
 ### Added
