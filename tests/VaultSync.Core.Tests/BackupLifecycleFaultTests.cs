@@ -633,6 +633,65 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         }
     }
 
+    [ArchiveStagingLabFact("VAULTSYNC_QA_STAGING_CRASH_ROOT")]
+    public async Task ArchiveStagingLinuxLab_CrashChildPausesWithActiveArchive()
+    {
+        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("VAULTSYNC_QA_STAGING_CRASH_ROOT")!);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+        string source = Path.Combine(root, "source");
+        string destination = Path.Combine(root, "destination");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(destination);
+        await File.WriteAllBytesAsync(Path.Combine(source, "payload.bin"),
+            RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
+        string dbPath = Path.Combine(root, "crash.db");
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        int projectId = TestRepository.AddProject(repo, "CrashLab", source, preset: string.Empty);
+        Project project = repo.GetProjectById(projectId)!;
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(false), dbPath));
+        var neverReleased = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await service.RunBackupAsync(project, destination, isAuto: false, useArchiveMode: true,
+            enableCheckpointedRetry: false, progressCallback: (_, _, status) =>
+            {
+                if (!status.Contains("Compressing", StringComparison.Ordinal))
+                    return;
+                string stage = ObserveActiveArchiveStage(dbPath);
+                File.WriteAllLines(Path.Combine(root, "ready.tmp"),
+                    new[] { projectId.ToString(System.Globalization.CultureInfo.InvariantCulture), stage });
+                File.Move(Path.Combine(root, "ready.tmp"), Path.Combine(root, "ready"));
+                WaitForArchiveTestGate(neverReleased.Task);
+            });
+        Assert.Fail("The isolated test process must be killed by its owning lab runner.");
+    }
+
+    [ArchiveStagingLabFact("VAULTSYNC_QA_STAGING_CRASH_ROOT")]
+    public async Task ArchiveStagingLinuxLab_PostCrashBackupDoesNotPublishOrRemoveOrphan()
+    {
+        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("VAULTSYNC_QA_STAGING_CRASH_ROOT")!);
+        string[] receipt = File.ReadAllLines(Path.Combine(root, "ready"));
+        int projectId = int.Parse(receipt[0], System.Globalization.CultureInfo.InvariantCulture);
+        string dbPath = Path.Combine(root, "crash.db");
+        string stagingRoot = Path.Combine(root, ".vaultsync", "archive-staging");
+        string orphan = Assert.Single(Directory.EnumerateDirectories(stagingRoot));
+        Assert.Equal(receipt[1], orphan);
+        Assert.NotEmpty(Directory.EnumerateFiles(orphan));
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        Assert.Empty(repo.GetBackupsForProject(projectId));
+        Project project = repo.GetProjectById(projectId)!;
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(false), dbPath));
+        BackupService.BackupRunResult result = await service.RunBackupAsync(
+            project, Path.Combine(root, "destination"), isAuto: false,
+            useArchiveMode: true, enableCheckpointedRetry: false);
+        Assert.False(result.Cancelled);
+        Assert.Single(repo.GetBackupsForProject(projectId));
+        // Characterization, not a promise of recovery: the ordinary backup path
+        // neither adopts nor removes an orphan left by an abrupt process death.
+        Assert.Equal(orphan, Assert.Single(Directory.EnumerateDirectories(stagingRoot)));
+        Assert.NotEmpty(Directory.EnumerateFiles(orphan));
+    }
+
     private static string ObserveActiveArchiveStage(string dbPath)
     {
         string stagingRoot = Path.Combine(Path.GetDirectoryName(dbPath)!, ".vaultsync", "archive-staging");
