@@ -170,6 +170,7 @@ public sealed class ProductDiagnosticReporter : IDisposable
                 Guid reportId;
                 Task<HttpResponseMessage> request;
                 CancellationTokenSource lifetime;
+                CancellationToken consentSession;
                 lock (gate)
                 {
                     if (disposed) return;
@@ -181,7 +182,8 @@ public sealed class ProductDiagnosticReporter : IDisposable
                     ProductDiagnosticReport? report = Read(path);
                     if (report is null || !MatchesPolicy(report)) { File.Delete(path); continue; }
                     reportId = report.ReportId;
-                    lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, consentLifetime.Token);
+                    consentSession = consentLifetime.Token;
+                    lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, consentSession);
                     lifetime.CancelAfter(TimeSpan.FromSeconds(10)); // Includes reading the bounded acknowledgement body.
                     var message = new HttpRequestMessage(HttpMethod.Post, Endpoint)
                     { Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(report, JsonOptions)) };
@@ -197,6 +199,9 @@ public sealed class ProductDiagnosticReporter : IDisposable
                             await Acknowledged(response, reportId, lifetime.Token).ConfigureAwait(false);
                         lock (gate)
                         {
+                            // A revoked request belongs to the old consent session.
+                            // Its result must never mutate a newly enabled queue.
+                            if (disposed || consentSession.IsCancellationRequested) return;
                             if (acknowledged || response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnsupportedMediaType)
                             { File.Delete(path); failures = 0; }
                             else { Backoff(response.Headers.RetryAfter?.Delta); return; }
@@ -204,7 +209,10 @@ public sealed class ProductDiagnosticReporter : IDisposable
                     }
                     catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or JsonException)
                     {
-                        lock (gate) { Backoff(); }
+                        lock (gate)
+                        {
+                            if (!disposed && !consentSession.IsCancellationRequested) Backoff();
+                        }
                         return;
                     }
                 }

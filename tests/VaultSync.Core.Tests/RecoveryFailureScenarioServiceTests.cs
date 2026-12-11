@@ -289,6 +289,33 @@ public sealed class RecoveryFailureScenarioServiceTests
         Assert.True(result.Baseline.HasCurrentMeasuredCoverage);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DuplicateEvidenceCannotSupplySimulatedCoverage(bool multiple)
+    {
+        RecoveryDependencyNode leaf = Node();
+        RecoveryDependencyNode root = Node(leaf.SubjectId);
+        root = root with { Observation = root.Observation! with { EvidenceId = leaf.Observation!.EvidenceId } };
+        RecoveryDependencyNode[] nodes = [root, leaf];
+        RecoveryFailureDomainBinding[] bindings = [Bind(root, Other), Bind(leaf, Other)];
+        if (multiple)
+        {
+            var result = RecoveryFailureScenarioService.AssessMultiple(nodes, root.SubjectId,
+                bindings, [new(Device, Failed)], Now, TimeSpan.FromDays(7));
+            Assert.Equal(RecoveryFailureScenarioOutcome.InvalidInput, result.Outcome);
+            Assert.Equal("dependencies.duplicate-evidence", result.Reason);
+            Assert.False(result.Baseline.HasCurrentMeasuredCoverage);
+        }
+        else
+        {
+            var result = Assess(nodes, root, bindings);
+            Assert.Equal(RecoveryFailureScenarioOutcome.InvalidInput, result.Outcome);
+            Assert.Equal("dependencies.duplicate-evidence", result.Reason);
+            Assert.False(result.Baseline.HasCurrentMeasuredCoverage);
+        }
+    }
+
     private static RecoveryFailureDomainBinding Bind(RecoveryDependencyNode node, Guid? domain,
         RecoveryFailureDomainKind kind = Device) => new(node.SubjectId, node.Generation, kind, domain);
 

@@ -930,13 +930,33 @@ public partial class ProjectsViewModel : ViewModelBase
         }
     }
 
+    // Linux discovery paths can differ only by case and still name different
+    // folders. Keep the established Windows/macOS comparison for those platforms.
+    private static StringComparer DiscoveryPathComparer => OperatingSystem.IsLinux()
+        ? StringComparer.Ordinal
+        : StringComparer.OrdinalIgnoreCase;
+
     private static List<DiscoveredProject> CreateProjectSources(IReadOnlyList<DiscoveredProject> discovered, IReadOnlyList<Project> registeredProjects)
     {
-        var projectSources = new List<DiscoveredProject>(discovered);
-        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var projectSources = new List<DiscoveredProject>();
+        var seenPaths = new HashSet<string>(DiscoveryPathComparer);
+        var registeredPaths = new HashSet<string>(
+            registeredProjects.Select(project => NormalizeProjectPath(project.RootPath))
+                .Where(path => !string.IsNullOrWhiteSpace(path)),
+            DiscoveryPathComparer);
+        var importedNames = new HashSet<string>(
+            registeredProjects.Where(project => project.IsImported).Select(project => project.Name),
+            StringComparer.OrdinalIgnoreCase);
         foreach (var item in discovered)
         {
             var normalized = NormalizeProjectPath(item.Path);
+            // Names are registration keys. A same-named but unbound folder
+            // must not acquire an imported project's identity or source actions.
+            // An explicitly registered path still takes precedence.
+            if (importedNames.Contains(item.Name) && !registeredPaths.Contains(normalized))
+                continue;
+
+            projectSources.Add(item);
             if (!string.IsNullOrWhiteSpace(normalized))
                 seenPaths.Add(normalized);
         }
@@ -1011,9 +1031,16 @@ public partial class ProjectsViewModel : ViewModelBase
             string normalizedSource = NormalizeProjectPath(source.Path);
             if (!string.IsNullOrWhiteSpace(normalizedSource))
                 existingProject = context.RegisteredProjects.FirstOrDefault(project =>
-                    string.Equals(NormalizeProjectPath(project.RootPath), normalizedSource, StringComparison.OrdinalIgnoreCase));
+                    DiscoveryPathComparer.Equals(NormalizeProjectPath(project.RootPath), normalizedSource));
             if (existingProject is null)
-                context.ProjectsByName.TryGetValue(source.Name, out existingProject);
+            {
+                // SQLite's registration key is case-sensitive. Prefer an exact
+                // registered name before the legacy case-insensitive fallback.
+                existingProject = context.RegisteredProjects.FirstOrDefault(project =>
+                    string.Equals(project.Name, source.Name, StringComparison.Ordinal));
+                if (existingProject is null)
+                    context.ProjectsByName.TryGetValue(source.Name, out existingProject);
+            }
             return existingProject is null
                 ? stats
                 : stats.WithRepositoryData(existingProject.Id, context.LatestSnapshotsByProject, context.LatestBackupsByProject);
@@ -1312,7 +1339,7 @@ public partial class ProjectsViewModel : ViewModelBase
             return;
 
         var restore = !string.IsNullOrWhiteSpace(_lastSelectedProjectName)
-            ? Projects.FirstOrDefault(p => string.Equals(p.Name, _lastSelectedProjectName, StringComparison.OrdinalIgnoreCase))
+            ? Projects.FirstOrDefault(p => string.Equals(p.Name, _lastSelectedProjectName, StringComparison.Ordinal))
             : null;
 
         if (restore is not null)
@@ -1864,7 +1891,7 @@ public partial class ProjectsViewModel : ViewModelBase
             {
                 if (!IsRemoveProjectPreviewOpen ||
                     SelectedProject is null ||
-                    !string.Equals(SelectedProject.Name, project.Name, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(SelectedProject.Name, project.Name, StringComparison.Ordinal))
                 {
                     return;
                 }
@@ -1942,7 +1969,7 @@ public partial class ProjectsViewModel : ViewModelBase
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (SelectedProject is not null &&
-                        string.Equals(SelectedProject.Name, removedProjectName, StringComparison.OrdinalIgnoreCase))
+                        string.Equals(SelectedProject.Name, removedProjectName, StringComparison.Ordinal))
                     {
                         SelectedProject.LastSnapshot = default;
                         SelectedProject.SizeBytes = 0;
@@ -2132,7 +2159,7 @@ public partial class ProjectsViewModel : ViewModelBase
 
     private static HashSet<string> GetHiddenProjectPathSet(AppConfig config)
     {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var set = new HashSet<string>(DiscoveryPathComparer);
         var values = config.Behavior.HiddenProjectPaths ?? [];
         foreach (var value in values)
         {
@@ -2153,7 +2180,7 @@ public partial class ProjectsViewModel : ViewModelBase
         var cfg = _configStore.Load();
         cfg.Behavior.HiddenProjectPaths ??= [];
         var exists = cfg.Behavior.HiddenProjectPaths
-            .Any(path => string.Equals(NormalizeProjectPath(path), normalized, StringComparison.OrdinalIgnoreCase));
+            .Any(path => DiscoveryPathComparer.Equals(NormalizeProjectPath(path), normalized));
         if (exists)
             return;
 
@@ -2170,7 +2197,7 @@ public partial class ProjectsViewModel : ViewModelBase
         var cfg = _configStore.Load();
         cfg.Behavior.HiddenProjectPaths ??= [];
         var originalCount = cfg.Behavior.HiddenProjectPaths.Count;
-        cfg.Behavior.HiddenProjectPaths = [.. cfg.Behavior.HiddenProjectPaths.Where(path => !string.Equals(NormalizeProjectPath(path), normalized, StringComparison.OrdinalIgnoreCase))];
+        cfg.Behavior.HiddenProjectPaths = [.. cfg.Behavior.HiddenProjectPaths.Where(path => !DiscoveryPathComparer.Equals(NormalizeProjectPath(path), normalized))];
         if (cfg.Behavior.HiddenProjectPaths.Count == originalCount)
             return;
 
@@ -2184,14 +2211,14 @@ public partial class ProjectsViewModel : ViewModelBase
             return;
 
         var removed = _allProjects.RemoveAll(project =>
-            string.Equals(NormalizeProjectPath(project.Path), normalized, StringComparison.OrdinalIgnoreCase));
+            DiscoveryPathComparer.Equals(NormalizeProjectPath(project.Path), normalized));
 
         if (removed == 0)
             return;
 
         ApplyFilterAndSort();
         if (SelectedProject is not null &&
-            string.Equals(NormalizeProjectPath(SelectedProject.Path), normalized, StringComparison.OrdinalIgnoreCase))
+            DiscoveryPathComparer.Equals(NormalizeProjectPath(SelectedProject.Path), normalized))
         {
             SelectedProject = Projects.FirstOrDefault();
         }
@@ -2306,7 +2333,7 @@ public partial class ProjectsViewModel : ViewModelBase
             return;
 
         if (SelectedProject is null ||
-            !string.Equals(SelectedProject.Name, projectName, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(SelectedProject.Name, projectName, StringComparison.Ordinal))
         {
             return;
         }
@@ -2515,7 +2542,7 @@ public partial class ProjectsViewModel : ViewModelBase
             return;
 
         if (SelectedProject is null ||
-            !string.Equals(SelectedProject.Name, projectName, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(SelectedProject.Name, projectName, StringComparison.Ordinal))
         {
             return;
         }
