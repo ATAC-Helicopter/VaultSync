@@ -930,14 +930,20 @@ public partial class ProjectsViewModel : ViewModelBase
         }
     }
 
+    // Linux discovery paths can differ only by case and still name different
+    // folders. Keep the established Windows/macOS comparison for those platforms.
+    private static StringComparer DiscoveryPathComparer => OperatingSystem.IsLinux()
+        ? StringComparer.Ordinal
+        : StringComparer.OrdinalIgnoreCase;
+
     private static List<DiscoveredProject> CreateProjectSources(IReadOnlyList<DiscoveredProject> discovered, IReadOnlyList<Project> registeredProjects)
     {
         var projectSources = new List<DiscoveredProject>();
-        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenPaths = new HashSet<string>(DiscoveryPathComparer);
         var registeredPaths = new HashSet<string>(
             registeredProjects.Select(project => NormalizeProjectPath(project.RootPath))
                 .Where(path => !string.IsNullOrWhiteSpace(path)),
-            StringComparer.OrdinalIgnoreCase);
+            DiscoveryPathComparer);
         var importedNames = new HashSet<string>(
             registeredProjects.Where(project => project.IsImported).Select(project => project.Name),
             StringComparer.OrdinalIgnoreCase);
@@ -1025,9 +1031,16 @@ public partial class ProjectsViewModel : ViewModelBase
             string normalizedSource = NormalizeProjectPath(source.Path);
             if (!string.IsNullOrWhiteSpace(normalizedSource))
                 existingProject = context.RegisteredProjects.FirstOrDefault(project =>
-                    string.Equals(NormalizeProjectPath(project.RootPath), normalizedSource, StringComparison.OrdinalIgnoreCase));
+                    DiscoveryPathComparer.Equals(NormalizeProjectPath(project.RootPath), normalizedSource));
             if (existingProject is null)
-                context.ProjectsByName.TryGetValue(source.Name, out existingProject);
+            {
+                // SQLite's registration key is case-sensitive. Prefer an exact
+                // registered name before the legacy case-insensitive fallback.
+                existingProject = context.RegisteredProjects.FirstOrDefault(project =>
+                    string.Equals(project.Name, source.Name, StringComparison.Ordinal));
+                if (existingProject is null)
+                    context.ProjectsByName.TryGetValue(source.Name, out existingProject);
+            }
             return existingProject is null
                 ? stats
                 : stats.WithRepositoryData(existingProject.Id, context.LatestSnapshotsByProject, context.LatestBackupsByProject);
