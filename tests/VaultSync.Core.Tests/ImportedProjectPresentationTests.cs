@@ -48,6 +48,49 @@ public sealed class ImportedProjectPresentationTests
         Assert.NotEqual(items[0].ProjectId, items[1].ProjectId);
     }
 
+    [Theory]
+    [InlineData(false, "Remote")]
+    [InlineData(true, "Remote")]
+    [InlineData(false, "REMOTE")]
+    public void SameNamedUnboundFolderCannotImpersonateImportedProject(bool hasMissingPath, string discoveredName)
+    {
+        using var root = new TempDirectory();
+        using var configScope = new TestAppConfigScope();
+        var config = new AppConfig { DbPath = Path.Combine(root.Path, "vault.db"), ProjectsRoot = root.Path };
+        var repo = TestRepository.Create(config.DbPath);
+        string originalPath = hasMissingPath ? Path.Combine(root.Path, "unavailable", "Remote") : string.Empty;
+        int id = repo.AddProject(new Project { Name = "Remote", RootPath = originalPath, Preset = "generic", IsImported = true, NeedsRestore = true });
+        string unrelatedPath = Directory.CreateDirectory(Path.Combine(root.Path, "local", discoveredName)).FullName;
+
+        var item = Assert.Single(BuildItems(config, [new DiscoveredProject(discoveredName, unrelatedPath, null, null)]));
+
+        Assert.Equal(id, item.ProjectId);
+        Assert.True(item.IsImported);
+        Assert.True(item.IsRegistered);
+        Assert.False(item.IsLocalSourceAvailable);
+        Assert.Equal(originalPath, item.Path);
+        Assert.Equal(originalPath, repo.GetProjectById(id)!.RootPath);
+        Assert.True(repo.GetProjectById(id)!.NeedsRestore);
+    }
+
+    [Fact]
+    public void RegisteredLocalPathTakesPrecedenceOverAnImportedNameCollision()
+    {
+        using var root = new TempDirectory();
+        using var configScope = new TestAppConfigScope();
+        var config = new AppConfig { DbPath = Path.Combine(root.Path, "vault.db"), ProjectsRoot = root.Path };
+        var repo = TestRepository.Create(config.DbPath);
+        int importedId = repo.AddProject(new Project { Name = "Remote", RootPath = "", Preset = "generic", IsImported = true });
+        string localPath = Directory.CreateDirectory(Path.Combine(root.Path, "Remote")).FullName;
+        int localId = repo.AddProject(new Project { Name = "Local alias", RootPath = localPath, Preset = "generic" });
+
+        var items = BuildItems(config, [new DiscoveredProject("Remote", localPath, null, null)]);
+
+        Assert.Equal(2, items.Count);
+        Assert.Contains(items, item => item.ProjectId == localId && !item.IsImported && item.IsLocalSourceAvailable);
+        Assert.Contains(items, item => item.ProjectId == importedId && item.IsImported && !item.IsLocalSourceAvailable);
+    }
+
     [Fact]
     public void RestoreRetainsOriginAndMergesDiscoveryByPathDespiteDifferentFolderName()
     {
