@@ -18,6 +18,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 - [VS-1909] Refuse Apple APFS partitions in offline Linux capture and raw recovery.
 - [VS-1995] Keep imported project identities separate from unrelated folders with matching names. (@ameenalqershi)
 - [VS-1919] Reject duplicate observation identities across recovery dependency graphs. (@ameenalqershi)
+- [VS-1917] Validate every raw image part binding before consuming payload streams. (@ameenalqershi)
 
 ### Fixed
 
@@ -28,6 +29,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 ### Security
 
 - [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
+- [VS-1997] Reject ambiguous runtime configuration metadata before release package admission. (@ameenalqershi)
 
 ## [1.9.0-beta.2] - 2026-11-26
 

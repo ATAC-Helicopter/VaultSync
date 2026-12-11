@@ -36,6 +36,10 @@ It checks NETCore, ASP.NET Core and Windows Desktop separately; a patched NETCor
 must not hide an old optional framework. Unknown names, prereleases, malformed
 versions and duplicate entries fail closed. Preview or future runtime lines need
 their own reviewed servicing policy, not a numeric bypass.
+The audit rejects duplicate JSON members at every nesting level, including
+escaped spellings of the same member, invalid JSON and runtimeOptions shapes,
+and framework-dependent declarations mixed with self-contained metadata.
+Malformed inputs yield explicit audit errors rather than a successful report.
 
 The existing release jobs audit Windows, macOS and Linux self-contained metadata;
 required Linux CI also audits its publish. Actual per-RID runtime pack graphs,
