@@ -862,7 +862,7 @@
                        Classes="project-list"
                        ItemsSource="{Binding UngroupedProjects}"
                        SelectedItem="{Binding SelectedProject, Mode=OneWay}"
-                                         SelectionChanged="OnProjectSelectionChanged"
+                       SelectionChanged="OnProjectSelectionChanged"
                        ItemTemplate="{StaticResource ProjectCardTemplate}"
                        IsVisible="{Binding HasUngroupedProjects}"
                        Background="Transparent"
