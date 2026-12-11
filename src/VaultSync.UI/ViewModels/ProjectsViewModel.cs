@@ -1339,7 +1339,7 @@ public partial class ProjectsViewModel : ViewModelBase
             return;
 
         var restore = !string.IsNullOrWhiteSpace(_lastSelectedProjectName)
-            ? Projects.FirstOrDefault(p => string.Equals(p.Name, _lastSelectedProjectName, StringComparison.OrdinalIgnoreCase))
+            ? Projects.FirstOrDefault(p => string.Equals(p.Name, _lastSelectedProjectName, StringComparison.Ordinal))
             : null;
 
         if (restore is not null)
@@ -1891,7 +1891,7 @@ public partial class ProjectsViewModel : ViewModelBase
             {
                 if (!IsRemoveProjectPreviewOpen ||
                     SelectedProject is null ||
-                    !string.Equals(SelectedProject.Name, project.Name, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(SelectedProject.Name, project.Name, StringComparison.Ordinal))
                 {
                     return;
                 }
@@ -1969,7 +1969,7 @@ public partial class ProjectsViewModel : ViewModelBase
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (SelectedProject is not null &&
-                        string.Equals(SelectedProject.Name, removedProjectName, StringComparison.OrdinalIgnoreCase))
+                        string.Equals(SelectedProject.Name, removedProjectName, StringComparison.Ordinal))
                     {
                         SelectedProject.LastSnapshot = default;
                         SelectedProject.SizeBytes = 0;
@@ -2159,7 +2159,7 @@ public partial class ProjectsViewModel : ViewModelBase
 
     private static HashSet<string> GetHiddenProjectPathSet(AppConfig config)
     {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var set = new HashSet<string>(DiscoveryPathComparer);
         var values = config.Behavior.HiddenProjectPaths ?? [];
         foreach (var value in values)
         {
@@ -2180,7 +2180,7 @@ public partial class ProjectsViewModel : ViewModelBase
         var cfg = _configStore.Load();
         cfg.Behavior.HiddenProjectPaths ??= [];
         var exists = cfg.Behavior.HiddenProjectPaths
-            .Any(path => string.Equals(NormalizeProjectPath(path), normalized, StringComparison.OrdinalIgnoreCase));
+            .Any(path => DiscoveryPathComparer.Equals(NormalizeProjectPath(path), normalized));
         if (exists)
             return;
 
@@ -2197,7 +2197,7 @@ public partial class ProjectsViewModel : ViewModelBase
         var cfg = _configStore.Load();
         cfg.Behavior.HiddenProjectPaths ??= [];
         var originalCount = cfg.Behavior.HiddenProjectPaths.Count;
-        cfg.Behavior.HiddenProjectPaths = [.. cfg.Behavior.HiddenProjectPaths.Where(path => !string.Equals(NormalizeProjectPath(path), normalized, StringComparison.OrdinalIgnoreCase))];
+        cfg.Behavior.HiddenProjectPaths = [.. cfg.Behavior.HiddenProjectPaths.Where(path => !DiscoveryPathComparer.Equals(NormalizeProjectPath(path), normalized))];
         if (cfg.Behavior.HiddenProjectPaths.Count == originalCount)
             return;
 
@@ -2211,14 +2211,14 @@ public partial class ProjectsViewModel : ViewModelBase
             return;
 
         var removed = _allProjects.RemoveAll(project =>
-            string.Equals(NormalizeProjectPath(project.Path), normalized, StringComparison.OrdinalIgnoreCase));
+            DiscoveryPathComparer.Equals(NormalizeProjectPath(project.Path), normalized));
 
         if (removed == 0)
             return;
 
         ApplyFilterAndSort();
         if (SelectedProject is not null &&
-            string.Equals(NormalizeProjectPath(SelectedProject.Path), normalized, StringComparison.OrdinalIgnoreCase))
+            DiscoveryPathComparer.Equals(NormalizeProjectPath(SelectedProject.Path), normalized))
         {
             SelectedProject = Projects.FirstOrDefault();
         }
@@ -2333,7 +2333,7 @@ public partial class ProjectsViewModel : ViewModelBase
             return;
 
         if (SelectedProject is null ||
-            !string.Equals(SelectedProject.Name, projectName, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(SelectedProject.Name, projectName, StringComparison.Ordinal))
         {
             return;
         }
@@ -2542,7 +2542,7 @@ public partial class ProjectsViewModel : ViewModelBase
             return;
 
         if (SelectedProject is null ||
-            !string.Equals(SelectedProject.Name, projectName, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(SelectedProject.Name, projectName, StringComparison.Ordinal))
         {
             return;
         }
