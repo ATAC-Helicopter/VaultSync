@@ -135,6 +135,50 @@ public sealed class PostCopyHashTimingQaTests
         Assert.Equal(0,Assert.IsType<VerifyResult>(await verifier.VerifyStoredBackupAsync(secondBackup,secondDestination)).Passed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangeBetweenReferenceAndCopyDoesNotRebaseExpectedHash(bool archiveMode)
+    {
+        using var root = new TempDirectory();
+        string source = Directory.CreateDirectory(Path.Combine(root.Path, "source")).FullName;
+        string destination = Directory.CreateDirectory(Path.Combine(root.Path, "destination")).FullName;
+        string database = Path.Combine(root.Path, "qa.db");
+        string file = Path.Combine(source, "generation.bin");
+        byte[] original = "generation-one"u8.ToArray();
+        byte[] changed = "generation-two"u8.ToArray();
+        File.WriteAllBytes(file, original);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
+        DateTime timestamp = File.GetLastWriteTimeUtc(file);
+        var repo = TestRepository.Create(database);
+        int projectId = TestRepository.AddProject(repo, "Copy boundary QA", source, preset: string.Empty);
+        Project project = repo.GetProjectById(projectId)!;
+        var service = new BackupService(repo, configStore: new FixedConfigStore(database));
+        int edits = 0;
+        string phase = archiveMode ? "Preparing archive backup..." : "Copying files...";
+        var run = await service.RunBackupAsync(project, destination, isAuto: false,
+            useArchiveMode: archiveMode, fullSnapshotHash: false,
+            progressCallback: (_, current, _) =>
+            {
+                if (current != phase || Interlocked.Increment(ref edits) != 1)
+                    return;
+                File.WriteAllBytes(file, changed);
+                File.SetLastWriteTimeUtc(file, timestamp);
+            });
+
+        Assert.Equal(1, edits);
+        Assert.False(run.Cancelled);
+        Assert.True(run.BackupId > 0);
+        Backup backup = repo.GetBackupById(run.BackupId)!;
+        string expected = Convert.ToHexString(SHA256.HashData(original));
+        Assert.Equal(expected, Assert.Single(repo.GetFilesForSnapshot(backup.SnapshotId)).HashSha256);
+        Assert.Equal(0, await new SnapshotService(repo, new HashService()).HashMissingFilesAsync(project, backup.SnapshotId));
+        var verification = Assert.IsType<VerifyResult>(await new VerifyService(repo, new HashService()).VerifyStoredBackupAsync(backup, destination));
+        Assert.Equal(0, verification.Passed);
+        Assert.Equal("hash-mismatch", Assert.Single(verification.Failures).Reason);
+        Assert.Equal(expected, Assert.Single(repo.GetFilesForSnapshot(backup.SnapshotId)).HashSha256);
+    }
+
     private sealed class FixedConfigStore(string database) : IAppConfigStore
     {
         private readonly AppConfig _config = new();
