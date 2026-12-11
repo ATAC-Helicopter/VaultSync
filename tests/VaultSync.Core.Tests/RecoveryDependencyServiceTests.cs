@@ -190,6 +190,54 @@ public sealed class RecoveryDependencyServiceTests
         Assert.Equal(Guid.Empty, root.Requirements[0].Alternatives[0]);
     }
 
+    [Theory]
+    [InlineData("required", false)]
+    [InlineData("required", true)]
+    [InlineData("alternative", false)]
+    [InlineData("alternative", true)]
+    [InlineData("disconnected", false)]
+    [InlineData("disconnected", true)]
+    [InlineData("stale", false)]
+    [InlineData("stale", true)]
+    public void DuplicateEvidenceIdentityInvalidatesEntireGraph(string location, bool reverse)
+    {
+        RecoveryDependencyNode first = Node();
+        RecoveryDependencyNode duplicate = Node();
+        duplicate = duplicate with { Observation = duplicate.Observation! with
+        {
+            EvidenceId = first.Observation!.EvidenceId,
+            ObservedUtc = location == "stale" ? Now.AddDays(-8) : Now.AddDays(-1)
+        } };
+        RecoveryDependencyNode root = location switch
+        {
+            "required" => Node(Need("payload", first.SubjectId), Need("key", duplicate.SubjectId)),
+            "alternative" or "stale" => Node(Need("payload", first.SubjectId, duplicate.SubjectId)),
+            _ => Node(Need("payload", first.SubjectId))
+        };
+        RecoveryDependencyNode[] nodes = [root, first, duplicate];
+        if (reverse) Array.Reverse(nodes);
+        RecoveryDependencyGraphAssessment result = RecoveryDependencyService.Assess(
+            nodes, root.SubjectId, Now, TimeSpan.FromDays(7));
+        Assert.False(result.IsValid);
+        Assert.False(result.HasCurrentMeasuredCoverage);
+        Assert.Equal("dependencies.duplicate-evidence", result.Reason);
+        Assert.Empty(result.Nodes);
+    }
+
+    [Fact]
+    public void SharedDependencyCanBeReferencedTwiceWithoutDuplicatingEvidence()
+    {
+        RecoveryDependencyNode shared = Node();
+        RecoveryDependencyNode left = Node(Need("reader", shared.SubjectId));
+        RecoveryDependencyNode right = Node(Need("reader", shared.SubjectId));
+        RecoveryDependencyNode root = Node(Need("payload", left.SubjectId), Need("key", right.SubjectId));
+        RecoveryDependencyGraphAssessment result = Assess(root, left, right, shared);
+        Assert.True(result.IsValid);
+        Assert.True(result.HasCurrentMeasuredCoverage);
+        Assert.Equal(4, result.Nodes.Count);
+        Assert.Single(result.Nodes, node => node.SubjectId == shared.SubjectId);
+    }
+
     private static RecoveryDependencyGraphAssessment Assess(RecoveryDependencyNode root, params RecoveryDependencyNode[] others) =>
         RecoveryDependencyService.Assess(new[] { root }.Concat(others).ToArray(), root.SubjectId, Now, TimeSpan.FromDays(7));
 
