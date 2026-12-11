@@ -29,6 +29,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 ### Security
 
 - [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
+- [VS-1997] Reject ambiguous runtime configuration metadata before release package admission. (@ameenalqershi)
 
 ## [1.9.0-beta.2] - 2026-11-26
 
