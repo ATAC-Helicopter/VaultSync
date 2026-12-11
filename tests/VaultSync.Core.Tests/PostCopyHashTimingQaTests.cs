@@ -218,6 +218,45 @@ public sealed class PostCopyHashTimingQaTests
         Assert.Equal(fault is "missing" or "changed-before" ? 0 : 1, hasher.Calls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeferredHasherCannotOverwriteReferenceAfterConcurrentPublication(bool publishBackup)
+    {
+        using var root = new TempDirectory();
+        string source = Directory.CreateDirectory(Path.Combine(root.Path, "source")).FullName;
+        string destination = Directory.CreateDirectory(Path.Combine(root.Path, "destination")).FullName;
+        string database = Path.Combine(root.Path, "qa.db");
+        const string name = "generation.bin";
+        string file = Path.Combine(source, name);
+        File.WriteAllBytes(file, "original"u8.ToArray());
+        var repo = TestRepository.Create(database);
+        int projectId = TestRepository.AddProject(repo, "Publication race QA", source, preset: string.Empty);
+        Project project = repo.GetProjectById(projectId)!;
+        int snapshotId = await new SnapshotService(repo, new HashService()).CreateSnapshotAsync(project, fullHash: true, hashNow: false);
+        Assert.True(string.IsNullOrWhiteSpace(Assert.Single(repo.GetFilesForSnapshot(snapshotId)).HashSha256));
+        string competingHash = Convert.ToHexString(SHA256.HashData("earlier-independent-reference"u8));
+        // This runs after the service's initial missing-hash and backup checks,
+        // but before the deferred writer opens its final SQL transaction.
+        var hasher = new CallbackHashService(async (path, token) =>
+        {
+            string hash = await new HashService().Sha256Async(path, token);
+            if (publishBackup)
+                Assert.True(repo.CreateBackup(projectId, snapshotId, "manual", 8, "backup", destination, "QA") > 0);
+            else
+                Assert.Equal(1, repo.UpdateMissingFileHashesBeforeBackup(snapshotId, [(name, competingHash)]));
+            return hash;
+        });
+
+        Assert.Equal(0, await new SnapshotService(repo, hasher).HashMissingFilesAsync(project, snapshotId));
+        Assert.Equal(1, hasher.Calls);
+        string reference = Assert.Single(repo.GetFilesForSnapshot(snapshotId)).HashSha256;
+        if (publishBackup)
+            Assert.True(string.IsNullOrWhiteSpace(reference));
+        else
+            Assert.Equal(competingHash, reference);
+    }
+
     private sealed class CallbackHashService(Func<string, CancellationToken, Task<string>> callback) : HashService
     {
         private int _calls;
