@@ -92,6 +92,47 @@ public sealed class ImportedProjectPresentationTests
     }
 
     [Fact]
+    public void RootlessImportedProjectsWithCaseDistinctNamesKeepTheirOwnIdentity()
+    {
+        using var root = new TempDirectory();
+        using var configScope = new TestAppConfigScope();
+        var config = new AppConfig { DbPath = Path.Combine(root.Path, "vault.db"), ProjectsRoot = root.Path };
+        var repo = TestRepository.Create(config.DbPath);
+        int first = repo.AddProject(new Project { Name = "Remote", RootPath = "", Preset = "generic", IsImported = true });
+        int second = repo.AddProject(new Project { Name = "REMOTE", RootPath = "", Preset = "generic", IsImported = true });
+
+        var items = BuildItems(config, []);
+
+        Assert.Equal(2, items.Count);
+        Assert.Contains(items, item => item.ProjectId == first && item.Name == "Remote" && item.IsImported);
+        Assert.Contains(items, item => item.ProjectId == second && item.Name == "REMOTE" && item.IsImported);
+    }
+
+    [Fact]
+    public void LinuxCaseDistinctPathsCannotImpersonateMissingImportedSource()
+    {
+        // This fixture requires the Linux case-sensitive filesystem contract.
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var root = new TempDirectory();
+        using var configScope = new TestAppConfigScope();
+        var config = new AppConfig { DbPath = Path.Combine(root.Path, "vault.db"), ProjectsRoot = root.Path };
+        var repo = TestRepository.Create(config.DbPath);
+        string registeredPath = Path.Combine(root.Path, "Remote");
+        string unrelatedPath = Directory.CreateDirectory(Path.Combine(root.Path, "REMOTE")).FullName;
+        Assert.False(Directory.Exists(registeredPath));
+        int id = repo.AddProject(new Project { Name = "Remote", RootPath = registeredPath, Preset = "generic", IsImported = true });
+
+        var item = Assert.Single(BuildItems(config, [new DiscoveredProject("REMOTE", unrelatedPath, null, null)]));
+
+        Assert.Equal(id, item.ProjectId);
+        Assert.Equal(registeredPath, item.Path);
+        Assert.True(item.IsImported);
+        Assert.False(item.IsLocalSourceAvailable);
+    }
+
+    [Fact]
     public void RestoreRetainsOriginAndMergesDiscoveryByPathDespiteDifferentFolderName()
     {
         using var root = new TempDirectory();
