@@ -1069,6 +1069,27 @@ public sealed class BackupService(
             }
         }
 
+        // Establish missing expected hashes from the source before copying.
+        // A post-copy read of the live source may observe a different generation.
+        // Preserve valid fast-path references and never rewrite a committed snapshot.
+        try
+        {
+            var referenceService = new SnapshotService(_repo, new HashService());
+            await referenceService.HashMissingFilesAsync(project, snapshotId, linkedToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linkedToken.IsCancellationRequested)
+        {
+            DeletePartialBackup(backupFolderUsed);
+            RemoveMarkerFile(backupFolderUsed, InProgressMarkerFileName);
+            return new BackupRunResult(0, false, true);
+        }
+        catch
+        {
+            DeletePartialBackup(backupFolderUsed);
+            RemoveMarkerFile(backupFolderUsed, InProgressMarkerFileName);
+            throw;
+        }
+
         Snapshot? snapshot = _repo.GetSnapshotById(snapshotId);
         if (snapshot is not null)
         {

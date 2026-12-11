@@ -464,6 +464,88 @@ public sealed class AutomaticMetadataImportTests
         Assert.Single(fixture.Repository.GetBackupsForProject(id));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PeriodicImportPreservesOriginAndLocalFieldsAcrossRemoteConflicts(bool diverge)
+    {
+        using var fixture = new Fixture();
+        MetadataStore store = fixture.CreateStore();
+        DateTime now = DateTime.UtcNow;
+        var remote = new MetaProject
+        {
+            ExternalId = "origin-cycle", Name = "Origin Cycle", Preset = "generic",
+            RootPathHint = Path.Combine(fixture.Root, "remote-missing", "Origin Cycle"),
+            CreatedUtc = now.AddDays(-2), UpdatedUtc = now,
+            WriterMachineId = "remote", Revision = 1,
+            SettingsJson = "{\"tags\":\"base\",\"restoreMode\":\"direct\",\"autoBackupEnabled\":false}"
+        };
+        store.UpsertProject(remote);
+        await fixture.Tick();
+        Project first = Assert.Single(fixture.Repository.GetAllProjects());
+        Assert.True(first.IsImported);
+        Assert.Equal(remote.ExternalId, first.ExternalId);
+        Assert.Equal("base", first.Tags);
+        Assert.Contains(first.Id, AppConfigStore.Load().Backups.AutoBackupDisabledProjects);
+
+        string local = Directory.CreateDirectory(Path.Combine(fixture.Root, "restored-source")).FullName;
+        Assert.True(fixture.Repository.UpdateProjectPath(first.Id, local, out _));
+        fixture.Repository.UpdateProjectEncryptionSettings(first.Id, ProjectEncryptionPolicy.Inherit, "local-key-only");
+        fixture.Repository.UpdateProjectTags(first.Id, "local-edit");
+
+        remote.Revision = 2;
+        remote.UpdatedUtc = now.AddMinutes(1);
+        remote.SettingsJson = diverge
+            ? "{\"tags\":\"remote-edit\",\"restoreMode\":\"sandbox\",\"autoBackupEnabled\":false,\"encryptionKeyRef\":\"remote-key\"}"
+            : "{\"tags\":\"base\",\"restoreMode\":\"sandbox\",\"autoBackupEnabled\":false,\"encryptionKeyRef\":\"remote-key\"}";
+        store.UpsertProject(remote);
+        // The cache's store identity includes the metadata writer timestamp.
+        var info = store.GetMetaInfo()!;
+        info.LastWriteUtc = remote.UpdatedUtc;
+        store.UpsertMetaInfo(info);
+        string witness = Path.Combine(local, "witness.txt");
+        File.WriteAllText(witness, "local payload");
+        for (int tick = 0; tick < 2; tick++)
+        {
+            fixture.ExpireThrottle();
+            await fixture.Tick();
+            Project current = Assert.Single(fixture.Repository.GetAllProjects());
+            Assert.Equal(first.Id, current.Id);
+            Assert.Equal(remote.ExternalId, current.ExternalId);
+            Assert.True(current.IsImported);
+            Assert.Equal(local, current.RootPath);
+            Assert.Equal("local-key-only", current.EncryptionKeyRef);
+            Assert.Equal("local-edit", current.Tags);
+            var config = AppConfigStore.Load();
+            Assert.Contains(first.Id, config.Backups.AutoBackupDisabledProjects);
+            if (diverge)
+            {
+                var conflict = Assert.Single(config.Advanced.ProjectMetadataConflicts);
+                Assert.Equal(first.Id, conflict.ProjectId);
+                Assert.Contains("tags", conflict.ConflictingFields);
+                Assert.Equal("local-edit", conflict.Local.Tags);
+                Assert.Equal("remote-edit", conflict.Imported.Tags);
+            }
+            else
+            {
+                Assert.Empty(config.Advanced.ProjectMetadataConflicts);
+                Assert.Equal(ProjectRestoreMode.Sandbox, current.RestoreMode);
+            }
+            var vm = new ProjectsViewModel();
+            var method = typeof(ProjectsViewModel).GetMethod("BuildProjectItems", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var items = Assert.IsType<List<ProjectItemViewModel>>(method.Invoke(vm,
+                [config, new DiscoveredProject[] { new("restored-source", local, null, null) }]));
+            var item = Assert.Single(items);
+            Assert.Equal(first.Id, item.ProjectId);
+            Assert.True(item.IsImported);
+            Assert.True(item.IsLocalSourceAvailable);
+            Assert.False(string.IsNullOrWhiteSpace(item.ImportLabel));
+            Assert.Equal(local, item.Path);
+            Assert.Equal("local payload", File.ReadAllText(witness));
+            Assert.Empty(fixture.RetryAfter);
+        }
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly TempDirectory _root = new();

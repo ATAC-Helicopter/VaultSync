@@ -31,6 +31,7 @@ public static class RecoveryDependencyService
             return Invalid("dependencies.node-limit");
 
         var graph = new Dictionary<Guid, RecoveryDependencyNode>();
+        var evidenceIdentities = new HashSet<Guid>();
         int requirementCount = 0;
         int alternativeCount = 0;
         foreach (RecoveryDependencyNode node in nodes)
@@ -39,6 +40,11 @@ public static class RecoveryDependencyService
                 string.IsNullOrWhiteSpace(node.Generation) || string.IsNullOrWhiteSpace(node.Scope) ||
                 node.Requirements is null || graph.ContainsKey(node.SubjectId))
                 return Invalid("dependencies.invalid-node");
+            // An immutable observation identity cannot belong to two nodes.
+            // Validate even disconnected and stale records before evaluation.
+            if (node.Observation is { } observation && observation.EvidenceId != Guid.Empty &&
+                !evidenceIdentities.Add(observation.EvidenceId))
+                return Invalid("dependencies.duplicate-evidence");
             if (node.Requirements.Count > MaximumRequirements - requirementCount)
                 return Invalid("dependencies.requirement-limit");
             requirementCount += node.Requirements.Count;
