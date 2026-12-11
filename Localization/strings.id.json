@@ -406,6 +406,8 @@
   "Backups.Summary.YesterdayAverage": "{0} kemarin - rata-rata {1}",
   "Backups.Summary.YesterdayLabel": "Kemarin",
   "Backups.Verification.Delete": "Hapus cadangan",
+  "Backups.Verification.AccessDenied": "VaultSync tidak dapat membaca cadangan untuk '{0}'. Periksa izin tujuan pencadangan, lalu verifikasi kembali.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync tidak dapat memverifikasi cadangan untuk '{0}' karena hash verifikasi asli tidak tersedia.",
   "Backups.Verification.FailureMessage": "Verifikasi gagal untuk '{0}'. Cadangan mungkin rusak atau tidak lengkap.",
   "Backups.Verification.Keep": "Simpan cadangan",
   "Backups.Verification.Policy.Always": "Selalu",

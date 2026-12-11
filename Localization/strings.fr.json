@@ -406,6 +406,8 @@
   "Backups.Summary.YesterdayAverage": "{0} hier - moy. {1}",
   "Backups.Summary.YesterdayLabel": "Hier",
   "Backups.Verification.Delete": "Supprimer la sauvegarde",
+  "Backups.Verification.AccessDenied": "VaultSync n’a pas pu lire la sauvegarde de « {0} ». Vérifiez les autorisations de la destination, puis relancez la vérification.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync n’a pas pu vérifier la sauvegarde de « {0} », car les empreintes de vérification d’origine sont manquantes.",
   "Backups.Verification.FailureMessage": "La vérification a échoué pour '{0}'. La sauvegarde peut être corrompue ou incomplète.",
   "Backups.Verification.Keep": "Garder la sauvegarde",
   "Backups.Verification.Policy.Always": "Toujours",

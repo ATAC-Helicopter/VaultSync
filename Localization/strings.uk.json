@@ -406,6 +406,8 @@
   "Backups.Summary.YesterdayAverage": "{0} вчора — середній {1}",
   "Backups.Summary.YesterdayLabel": "Вчора",
   "Backups.Verification.Delete": "Видалити резервну копію",
+  "Backups.Verification.AccessDenied": "VaultSync не вдалося прочитати резервну копію проєкту «{0}». Перевірте дозволи на доступ до місця зберігання та повторіть перевірку.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync не вдалося перевірити резервну копію проєкту «{0}», оскільки відсутні початкові контрольні хеші.",
   "Backups.Verification.FailureMessage": "Перевірка на '{0}' не вдалася. Резервна копія може бути пошкоджена або неповна.",
   "Backups.Verification.Keep": "Тримайте підкріплення",
   "Backups.Verification.Policy.Always": "Завжди",

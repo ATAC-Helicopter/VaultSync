@@ -141,7 +141,8 @@ namespace VaultSync.UI.ViewModels
                 activityPhase: ProtectionActivityPhase.Verifying);
             _ = Task.Run(async () =>
             {
-                bool integrityMismatch = false;
+                bool failureRecorded = false;
+                string? inconclusiveMessage = null;
                 try
                 {
                     Console.WriteLine($"[Backup] Verification start: project='{project.Name}', backupId={latest.Id}, snapshotId={latest.SnapshotId}");
@@ -161,10 +162,14 @@ namespace VaultSync.UI.ViewModels
                     }
                     if (result.Failures.Count > 0)
                     {
-                        integrityMismatch = true;
+                        bool referenceUnavailable = result.Failures.All(failure => failure.Reason == VerifyService.MissingReferenceReason);
+                        if (referenceUnavailable)
+                            inconclusiveMessage = Lf("Backups.Verification.ReferenceUnavailable",
+                                "VaultSync could not verify the backup for '{0}' because the original verification hashes are missing.", project.Name);
+                        failureRecorded = true;
                         ProductDiagnostics.Record(DiagnosticOperation.Verification, DiagnosticOutcome.Failed,
                             phase: DiagnosticPhase.Verify, duration: ProductDiagnostics.IsBeta ? clock.Elapsed : default,
-                            quantity: result.Checked, failure: DiagnosticFailure.IntegrityMismatch);
+                            quantity: result.Checked, failure: referenceUnavailable ? DiagnosticFailure.InvalidData : DiagnosticFailure.IntegrityMismatch);
                         throw new InvalidDataException($"{result.Failures.Count} of {result.Checked} stored files failed verification.");
                     }
                     if (ProductDiagnostics.IsBeta)
@@ -174,7 +179,7 @@ namespace VaultSync.UI.ViewModels
                 }
                 catch (Exception vex)
                 {
-                    if (!integrityMismatch)
+                    if (!failureRecorded)
                         ProductDiagnostics.Record(DiagnosticOperation.Verification, DiagnosticOutcome.Failed, vex, DiagnosticPhase.Verify);
                     Telemetry.Log(telemetryEvent, b => b
                         .WithHashedString("project", project.Name)
@@ -183,10 +188,16 @@ namespace VaultSync.UI.ViewModels
                         .WithException(vex));
                     Console.WriteLine($"[Backup] Verification failed: project='{project.Name}', backupId={latest.Id}, error={vex.Message}");
 
+                    if (IsAccessDenied(vex))
+                    {
+                        inconclusiveMessage = Lf("Backups.Verification.AccessDenied",
+                            "VaultSync could not read the backup for '{0}'. Check permissions for the backup destination, then verify again.", project.Name);
+                    }
+
                     if (NotificationsEnabled)
                     {
                         string title = L("Backups.Verification.Title", "Backup verification failed");
-                        string msg = Lf("Backups.Verification.FailureMessage", "Verification failed for '{0}'. The backup may be corrupted or incomplete.", project.Name);
+                        string msg = inconclusiveMessage ?? Lf("Backups.Verification.FailureMessage", "Verification failed for '{0}'. The backup may be corrupted or incomplete.", project.Name);
 
                         _notificationService.ShowError(title, msg, NotificationKind.Backup);
 
@@ -210,8 +221,10 @@ namespace VaultSync.UI.ViewModels
                     Dispatcher.UIThread.Post(() =>
                     {
                         string backupId = latest.Id.ToString();
-                        BackupsViewModel.MarkSnapshotAsFailed(backupId);
-                        BackupsViewModel.ShowVerificationFailure(backupId, project.Name);
+                        if (inconclusiveMessage is null)
+                            BackupsViewModel.MarkSnapshotAsFailed(backupId);
+                        BackupsViewModel.ShowVerificationFailure(
+                            inconclusiveMessage is null ? backupId : null, project.Name, inconclusiveMessage);
                     });
                 }
                 finally

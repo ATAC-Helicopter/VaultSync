@@ -6,6 +6,8 @@ namespace VaultSync.Core.Services;
 
 public class VerifyService(SqliteRepository repo, HashService hash)
 {
+    public const string MissingReferenceReason = "reference-hash-missing";
+
     private readonly SqliteRepository _repo = repo;
     private readonly HashService _hash = hash;
 
@@ -57,8 +59,9 @@ public class VerifyService(SqliteRepository repo, HashService hash)
                 failures.Add(new VerifyMismatch(file.RelPath, "missing", file.HashSha256, null));
             else if (!observed.WasRead)
                 failures.Add(new VerifyMismatch(file.RelPath, observed.FailureCode ?? "unreadable", file.HashSha256, null));
-            else if (string.IsNullOrWhiteSpace(file.HashSha256) ||
-                     !string.Equals(file.HashSha256, observed.HashSha256, StringComparison.OrdinalIgnoreCase))
+            else if (string.IsNullOrWhiteSpace(file.HashSha256))
+                failures.Add(new VerifyMismatch(file.RelPath, MissingReferenceReason, null, observed.HashSha256));
+            else if (!string.Equals(file.HashSha256, observed.HashSha256, StringComparison.OrdinalIgnoreCase))
                 failures.Add(new VerifyMismatch(file.RelPath, "hash-mismatch", file.HashSha256, observed.HashSha256));
         }
 

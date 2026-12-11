@@ -406,6 +406,8 @@
   "Backups.Summary.YesterdayAverage": "{0} ngày hôm qua - {1} trung bình",
   "Backups.Summary.YesterdayLabel": "Hôm qua",
   "Backups.Verification.Delete": "Xóa bản sao lưu",
+  "Backups.Verification.AccessDenied": "VaultSync không thể đọc bản sao lưu của “{0}”. Hãy kiểm tra quyền truy cập vào đích sao lưu rồi xác minh lại.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync không thể xác minh bản sao lưu của “{0}” vì thiếu các mã băm xác minh ban đầu.",
   "Backups.Verification.FailureMessage": "Xác minh không thành công đối với \"{0}\". Bản sao lưu có thể bị hỏng hoặc không đầy đủ.",
   "Backups.Verification.Keep": "Giữ sao lưu",
   "Backups.Verification.Policy.Always": "Luôn luôn",

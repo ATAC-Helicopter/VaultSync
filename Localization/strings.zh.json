@@ -406,6 +406,8 @@
   "Backups.Summary.YesterdayAverage": "昨天 {0} · 平均 {1}",
   "Backups.Summary.YesterdayLabel": "昨天",
   "Backups.Verification.Delete": "删除备份",
+  "Backups.Verification.AccessDenied": "VaultSync 无法读取“{0}”的备份。请检查备份目标的访问权限，然后重新验证。",
+  "Backups.Verification.ReferenceUnavailable": "缺少原始验证哈希值，VaultSync 无法验证“{0}”的备份。",
   "Backups.Verification.FailureMessage": "备份“{0}”的验证失败。该备份可能已损坏或不完整。",
   "Backups.Verification.Keep": "保留备份",
   "Backups.Verification.Policy.Always": "始终",

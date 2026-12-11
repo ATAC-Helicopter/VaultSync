@@ -406,6 +406,8 @@
   "Backups.Summary.YesterdayAverage": "{0} গতকাল - গড় {1}",
   "Backups.Summary.YesterdayLabel": "গতকাল",
   "Backups.Verification.Delete": "ব্যাকআপ মুছে ফেলুন",
+  "Backups.Verification.AccessDenied": "VaultSync '{0}'-এর ব্যাকআপ পড়তে পারেনি। ব্যাকআপ গন্তব্যের অনুমতি পরীক্ষা করে আবার যাচাই করুন।",
+  "Backups.Verification.ReferenceUnavailable": "যাচাইয়ের মূল হ্যাশগুলো না থাকায় VaultSync '{0}'-এর ব্যাকআপ যাচাই করতে পারেনি।",
   "Backups.Verification.FailureMessage": "'{0}'-এর জন্য যাচাই ব্যর্থ হয়েছে। ব্যাকআপটি ক্ষতিগ্রস্ত বা অসম্পূর্ণ হতে পারে।",
   "Backups.Verification.Keep": "ব্যাকআপ রাখুন",
   "Backups.Verification.Policy.Always": "সবসময়",

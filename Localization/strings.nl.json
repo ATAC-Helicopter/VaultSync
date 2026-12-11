@@ -406,6 +406,8 @@
   "Backups.Summary.YesterdayAverage": "{0} gisteren - gemiddeld {1}",
   "Backups.Summary.YesterdayLabel": "Gisteren",
   "Backups.Verification.Delete": "Back-up verwijderen",
+  "Backups.Verification.AccessDenied": "VaultSync kon de back-up voor ‘{0}’ niet lezen. Controleer de machtigingen van de back-upbestemming en voer de verificatie opnieuw uit.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync kon de back-up voor ‘{0}’ niet verifiëren omdat de oorspronkelijke verificatiehashes ontbreken.",
   "Backups.Verification.FailureMessage": "Verificatie mislukte voor '{0}'. De back-up kan beschadigd of onvolledig zijn.",
   "Backups.Verification.Keep": "Reserve-backup",
   "Backups.Verification.Policy.Always": "Altijd",

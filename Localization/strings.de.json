@@ -406,6 +406,8 @@
   "Backups.Summary.YesterdayAverage": "{0} gestern - Ø {1}",
   "Backups.Summary.YesterdayLabel": "Gestern",
   "Backups.Verification.Delete": "Sicherung löschen",
+  "Backups.Verification.AccessDenied": "VaultSync konnte die Sicherung für „{0}“ nicht lesen. Prüfe die Berechtigungen am Sicherungsziel und wiederhole die Überprüfung.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync konnte die Sicherung für „{0}“ nicht überprüfen, da die ursprünglichen Prüfsummen fehlen.",
   "Backups.Verification.FailureMessage": "Verifizierung für '{0}' fehlgeschlagen. Die Sicherung ist evtl. beschädigt oder unvollständig.",
   "Backups.Verification.Keep": "Sicherung behalten",
   "Backups.Verification.Policy.Always": "Immer",

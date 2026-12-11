@@ -406,6 +406,8 @@
   "Backups.Summary.YesterdayAverage": "{0} dün - ortalama {1}",
   "Backups.Summary.YesterdayLabel": "Dün",
   "Backups.Verification.Delete": "Yedek sil",
+  "Backups.Verification.AccessDenied": "VaultSync, '{0}' için yedeği okuyamadı. Yedekleme hedefinin izinlerini kontrol edin ve doğrulamayı yeniden başlatın.",
+  "Backups.Verification.ReferenceUnavailable": "Özgün doğrulama karmaları eksik olduğu için VaultSync, '{0}' yedeğini doğrulayamadı.",
   "Backups.Verification.FailureMessage": "'{0}' için doğrulama başarısız oldu. Yedek bozulmuş veya eksik olabilir.",
   "Backups.Verification.Keep": "Yedek tutun",
   "Backups.Verification.Policy.Always": "Her zaman",
