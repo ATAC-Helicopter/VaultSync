@@ -15,6 +15,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 - [VS-1980] Restore Sonar coverage reporting with XML-compatible Avalonia helper names (coverage follow-up to #908).
 - [VS-1980] Select the newest stable update by version, including releases published from an exact commit.
 - [VS-1909] Refuse Apple APFS partitions in offline Linux capture and raw recovery.
+- [VS-1995] Keep imported project identities separate from unrelated folders with matching names. (@ameenalqershi)
 
 ### Fixed
 
