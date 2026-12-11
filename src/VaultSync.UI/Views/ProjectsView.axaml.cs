@@ -26,6 +26,20 @@ namespace VaultSync.UI.Views
                 vm.EnsureLoaded();
         }
 
+        // Each list contains a different subset of projects. A binding update to
+        // another list legitimately clears its local selection, but must never
+        // clear or retarget the shared details/actions selection.
+        private void OnProjectSelectionChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            if (!ReferenceEquals(e.Source, sender) ||
+                sender is not ListBox { SelectedItem: ProjectItemViewModel project } ||
+                DataContext is not ProjectsViewModel vm ||
+                !vm.Projects.Contains(project))
+                return;
+
+            vm.SelectedProject = project;
+        }
+
         private void OnProjectTagPillDoubleTapped(object? sender, TappedEventArgs e)
         {
             if (DataContext is not ProjectsViewModel vm)
