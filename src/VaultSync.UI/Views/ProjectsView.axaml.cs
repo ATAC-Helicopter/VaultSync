@@ -26,6 +26,23 @@ namespace VaultSync.UI.Views
                 vm.EnsureLoaded();
         }
 
+        // Grouped and ungrouped lists share one selection. A list that does not
+        // contain the newly selected item may clear its own selection; that
+        // must not clear the project selected in a different list.
+        private void OnProjectSelectionChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            if (sender is ListBox list &&
+                ReferenceEquals(e.Source, list) &&
+                DataContext is ProjectsViewModel vm &&
+                list.SelectedItem is ProjectItemViewModel project &&
+                e.AddedItems.Contains(project) &&
+                vm.Projects.Contains(project) &&
+                !ReferenceEquals(vm.SelectedProject, project))
+            {
+                vm.SelectedProject = project;
+            }
+        }
+
         private void OnProjectTagPillDoubleTapped(object? sender, TappedEventArgs e)
         {
             if (DataContext is not ProjectsViewModel vm)
