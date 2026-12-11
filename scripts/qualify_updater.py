@@ -203,7 +203,10 @@ def apply_after_parent_exit(helper, archive, manifest_path, install, env, before
 def smoke_startup(install, system, env):
     command = [str(executable(install, system))]
     if system == "Linux":
-        command = ["xvfb-run", "-a"] + command
+        helper = Path(__file__).resolve().with_name("qualify_linux_startup.py")
+        subprocess.run(["xvfb-run", "-a", sys.executable, str(helper), *command],
+                       env=env, check=True, timeout=120)
+        return
     launched = subprocess.Popen(command, env=env, start_new_session=system != "Windows")
     try:
         time.sleep(8)
@@ -314,7 +317,8 @@ def qualify(args):
         verify_payload(install, manifest)
         evidence["checks"].append("released helper waited for parent and installed every verified file")
         smoke_startup(install, system, env)
-        evidence["checks"].append("updated application started and remained running")
+        evidence["checks"].append("updated application presented an owned visible X11 window"
+                                  if system == "Linux" else "updated application started and remained running")
         if sentinel.read_text() != "user data must survive":
             raise RuntimeError("Update changed user data sentinel")
         evidence["checks"].append("external user data preserved")
