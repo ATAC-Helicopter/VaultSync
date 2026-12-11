@@ -317,6 +317,81 @@ public sealed class ProductDiagnosticReporterTests : IDisposable
         Assert.DoesNotContain("TOP_SECRET", transport.Bodies[1]);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RevokedAcknowledgementCannotContinueOrBackOffRenewedSession(bool beta, bool malformed)
+    {
+        var transport = new DelayedReceiptTransport(malformed);
+        using var reporter = new ProductDiagnosticReporter(root, new HttpClient(transport), beta);
+        ProductDiagnosticReport MakeReport() => beta
+            ? Report with { ReleaseChannel = "beta", ConsentVersion = 2 }
+            : Report;
+        string queue = Path.Combine(root, beta ? "pending-beta-v2" : "pending");
+        Assert.True(reporter.SetConsent(true));
+        var oldReport = MakeReport();
+        var newReport = MakeReport();
+        reporter.Record(oldReport);
+        Task sending = reporter.FlushAsync();
+        try
+        {
+            await transport.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(reporter.SetConsent(false));
+            Assert.Empty(Directory.GetFiles(queue));
+            Assert.True(reporter.SetConsent(true));
+            reporter.Record(newReport);
+        }
+        finally
+        {
+            transport.Release.TrySetResult();
+            await sending.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        Assert.Single(transport.Bodies);
+        Assert.True(File.Exists(Path.Combine(queue, newReport.ReportId + ".json")));
+        await reporter.FlushAsync();
+        Assert.Equal(2, transport.Bodies.Count);
+        Assert.Contains(newReport.ReportId.ToString(), transport.Bodies[1]);
+        Assert.Empty(Directory.GetFiles(queue));
+    }
+
+    private sealed class DelayedReceiptTransport(bool malformed) : HttpMessageHandler
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public List<string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            string body = await request.Content!.ReadAsStringAsync(token);
+            Bodies.Add(body);
+            var report = JsonSerializer.Deserialize<ProductDiagnosticReport>(body, ProductDiagnosticReporter.JsonOptions)!;
+            string receipt = JsonSerializer.Serialize(new { accepted = true, reportId = report.ReportId });
+            if (Bodies.Count == 1)
+                return new HttpResponseMessage(HttpStatusCode.Accepted)
+                {
+                    Content = new StreamContent(new DelayedReceiptBody(
+                        Encoding.UTF8.GetBytes(malformed ? "{" : receipt), Started, Release))
+                };
+            return new HttpResponseMessage(HttpStatusCode.Accepted) { Content = new StringContent(receipt) };
+        }
+    }
+
+    private sealed class DelayedReceiptBody(byte[] bytes, TaskCompletionSource started, TaskCompletionSource release)
+        : MemoryStream(bytes)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            started.TrySetResult();
+            // Model a response stream completing a read already in progress
+            // despite cancellation, including the final end-of-stream read.
+            await release.Task;
+            return await base.ReadAsync(buffer, CancellationToken.None);
+        }
+    }
+
     private sealed class StaleConsentTransport(bool throwCancellation) : HttpMessageHandler
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
