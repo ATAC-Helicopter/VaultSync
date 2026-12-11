@@ -67,13 +67,10 @@ public sealed class DeferredSnapshotReferenceFreshnessTests
         Backup secondBackup = repo.GetBackupById(second.BackupId)!;
         Assert.NotEqual(firstBackup.SnapshotId, secondBackup.SnapshotId);
         FileEntry secondEntry = Assert.Single(repo.GetFilesForSnapshot(secondBackup.SnapshotId));
-        if (preHashReference)
-            Assert.Equal(editedHash, secondEntry.HashSha256);
-        else
-            Assert.True(string.IsNullOrWhiteSpace(secondEntry.HashSha256));
-
-        Assert.Equal(preHashReference ? 0 : 1,
-            await snapshots.HashMissingFilesAsync(project, secondBackup.SnapshotId));
+        // Both eager and previously deferred references must be established
+        // before publishing the backup, rather than from later live bytes.
+        Assert.Equal(editedHash, secondEntry.HashSha256);
+        Assert.Equal(0, await snapshots.HashMissingFilesAsync(project, secondBackup.SnapshotId));
         Assert.Equal(editedHash, Assert.Single(repo.GetFilesForSnapshot(secondBackup.SnapshotId)).HashSha256);
 
         VerifyResult result = Assert.IsType<VerifyResult>(

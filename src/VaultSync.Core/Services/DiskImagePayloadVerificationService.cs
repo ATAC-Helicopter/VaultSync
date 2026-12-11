@@ -53,17 +53,30 @@ public static class DiskImagePayloadVerificationService
                 return new(DiskImagePayloadVerificationState.Invalid, "image.invalid-part-digest", 0);
         }
 
-        byte[] buffer = new byte[BufferLength];
-        ulong verifiedBytes = 0;
-        string? singlePayloadSha256 = null;
+        // Bind every declared part before consuming any caller-owned stream.
+        // A late missing/unreadable binding must not consume earlier payloads.
+        var bindings = new List<(DiskImagePayloadPart Part, Stream Source, byte[] Expected)>(
+            request.Coverage.Parts.Count);
+        var distinctStreams = new HashSet<Stream>(ReferenceEqualityComparer.Instance);
         foreach (DiskImagePayloadPart part in request.Coverage.Parts)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!digests.TryGetValue(part.PartId, out byte[]? expected) ||
                 !streams.TryGetValue(part.PartId, out Stream? source))
-                return new(DiskImagePayloadVerificationState.Incomplete, "image.missing-part", verifiedBytes);
+                return new(DiskImagePayloadVerificationState.Incomplete, "image.missing-part", 0);
             if (source is null || !source.CanRead)
-                return new(DiskImagePayloadVerificationState.Invalid, "image.unreadable-part", verifiedBytes);
+                return new(DiskImagePayloadVerificationState.Invalid, "image.unreadable-part", 0);
+            if (!distinctStreams.Add(source))
+                return new(DiskImagePayloadVerificationState.Invalid, "image.duplicate-part-stream", 0);
+            bindings.Add((part, source, expected));
+        }
+
+        byte[] buffer = new byte[BufferLength];
+        ulong verifiedBytes = 0;
+        string? singlePayloadSha256 = null;
+        foreach (var (part, source, expected) in bindings)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
 
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             ulong remaining = part.StoredLength;
@@ -86,7 +99,7 @@ public static class DiskImagePayloadVerificationService
             byte[] actual = hash.GetHashAndReset();
             if (!CryptographicOperations.FixedTimeEquals(actual, expected))
                 return new(DiskImagePayloadVerificationState.Corrupt, "image.part-digest-mismatch", verifiedBytes);
-            if (request.Coverage.Parts.Count == 1)
+            if (bindings.Count == 1)
                 singlePayloadSha256 = Convert.ToHexStringLower(actual);
         }
 

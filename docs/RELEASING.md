@@ -33,7 +33,7 @@ See [engineering workflow](ENGINEERING_WORKFLOW.md) and [security](../SECURITY.m
   family releases remain unscheduled until their predecessor is qualified.
 
 ## Prerequisites
-- Serviced .NET 10 SDK from `global.json` (currently 10.0.404 on the 1.9 preparation branch), with embedded
+- Serviced .NET 10 SDK from `global.json` (currently 10.0.405 on the 1.9 preparation branch), with embedded
   runtime verification against the [runtime security contract](RUNTIME_SECURITY.md)
 - Inno Setup (Windows installer)
 - Repo version/changelog already updated for the target release
@@ -257,6 +257,13 @@ python3 scripts/release_manifest.py validate \
   --manifest release-assets/vaultsync-release-manifest.json \
   --asset-root release-assets
 ```
+
+While supporting clients through 1.8.11, verify that the published release's
+public API target reads `Stable`. If GitHub still reports the draft's commit
+SHA after publication, check that the tag resolves to the qualified source,
+update the release metadata to `Stable`, and verify that the tag and asset
+digests stayed the same. Run an update check in the released predecessor
+against the public feed, alongside the packaged patch qualification.
 
 The post-publish readiness gate downloads the manifest and compares it with
 GitHub's live asset metadata. Any missing or unexpected name, byte-size change,
