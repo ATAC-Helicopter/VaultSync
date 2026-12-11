@@ -276,6 +276,75 @@ public sealed class ProductDiagnosticReporterTests : IDisposable
         Assert.Single(Directory.GetFiles(Path.Combine(root, "pending")));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RevokedRequestCannotBackOffNewConsentSession(bool beta, bool throwCancellation)
+    {
+        var transport = new StaleConsentTransport(throwCancellation);
+        using var reporter = new ProductDiagnosticReporter(root, new HttpClient(transport), beta);
+        ProductDiagnosticReport MakeReport() => beta
+            ? Report with { ReleaseChannel = "beta", ConsentVersion = 2 }
+            : Report;
+        string queue = Path.Combine(root, beta ? "pending-beta-v2" : "pending");
+        Assert.True(reporter.SetConsent(true));
+        var oldReport = MakeReport();
+        reporter.Record(oldReport);
+        Task sending = reporter.FlushAsync();
+        try
+        {
+            await transport.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(reporter.SetConsent(false));
+            Assert.Empty(Directory.GetFiles(queue));
+            Assert.True(reporter.SetConsent(true));
+            var newReport = MakeReport();
+            reporter.Record(newReport);
+            Assert.True(File.Exists(Path.Combine(queue, newReport.ReportId + ".json")));
+        }
+        finally
+        {
+            transport.Release.TrySetResult();
+            await sending.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        await reporter.FlushAsync();
+        Assert.Equal(2, transport.Bodies.Count);
+        Assert.Empty(Directory.GetFiles(queue));
+        Assert.True(reporter.Enabled);
+        Assert.DoesNotContain(oldReport.ReportId.ToString(), transport.Bodies[1]);
+        Assert.DoesNotContain("TOP_SECRET", transport.Bodies[1]);
+    }
+
+    private sealed class StaleConsentTransport(bool throwCancellation) : HttpMessageHandler
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public List<string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            string body = await request.Content!.ReadAsStringAsync(token);
+            Bodies.Add(body);
+            var report = JsonSerializer.Deserialize<ProductDiagnosticReport>(body, ProductDiagnosticReporter.JsonOptions)!;
+            if (Bodies.Count == 1)
+            {
+                Started.TrySetResult();
+                // Model a transport completing after cancellation, rather than
+                // assuming every handler observes cancellation immediately.
+                await Release.Task;
+                if (throwCancellation)
+                    token.ThrowIfCancellationRequested();
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+            return new HttpResponseMessage(HttpStatusCode.Accepted)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { accepted = true, reportId = report.ReportId }))
+            };
+        }
+    }
+
     private sealed class HangingAcknowledgement : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
