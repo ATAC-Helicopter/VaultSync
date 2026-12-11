@@ -52,21 +52,45 @@ class StageRecoveryHostTests(unittest.TestCase):
             return media.stage(self.host, self.controller, self.reader, self.launcher, self.systemd, self.output, COMMIT, "en")
 
     def test_executable_core_in_any_role_is_rejected_before_execution_or_output(self):
-        for directory in (self.host, self.controller, self.reader):
-            core = directory / "VaultSync.Core.dll"
-            core.chmod(0o755)
-            if directory == self.reader:
-                manifest = json.loads(self.original_reader)
-                next(record for record in manifest["files"] if record["name"] == "VaultSync.Core.dll")["executable"] = True
-                (self.reader / "worker.installation.json").write_text(json.dumps(manifest))
-            with patch.object(media.worker, "read_identity", side_effect=self.identity) as execute:
-                with self.assertRaisesRegex(ValueError, "Core assembly must not be executable"):
-                    media.stage(self.host, self.controller, self.reader, self.launcher, self.systemd, self.output, COMMIT, "en")
-                execute.assert_not_called()
-            self.assertFalse(self.output.exists())
-            self.assertTrue(core.stat().st_mode & 0o111)
-            core.chmod(0o644)
-            (self.reader / "worker.installation.json").write_bytes(self.original_reader)
+        catalogs = self.controller / "Localization"
+        catalogs.mkdir()
+        for source in (media.REPOSITORY / "Localization").glob("strings.*.json"):
+            (catalogs / source.name).write_bytes(source.read_bytes())
+        display = self.root / "recovery-display-launch"
+        display.write_bytes(b"fixture-display-bootstrap")
+        display.chmod(0o755)
+        xorg = self.root / "Xorg"
+        xorg.write_bytes(b"fixture-target-Xorg")
+        xorg.chmod(0o755)
+
+        def snapshot():
+            return {str(path.relative_to(self.root)): (path.read_bytes(), path.stat().st_mode)
+                    for path in self.root.rglob("*") if path.is_file()}
+
+        for mode in ("headless", "graphical", "capture"):
+            extra = (display, xorg) if mode == "graphical" else (None, None)
+            for directory in (self.host, self.controller, self.reader):
+                core = directory / "VaultSync.Core.dll"
+                for bit in (0o100, 0o010, 0o001, 0o111):
+                    with self.subTest(mode=mode, role=directory.name, execute_bit=oct(bit)):
+                        core.chmod(0o644 | bit)
+                        if directory == self.reader:
+                            manifest = json.loads(self.original_reader)
+                            next(record for record in manifest["files"]
+                                 if record["name"] == "VaultSync.Core.dll")["executable"] = True
+                            (self.reader / "worker.installation.json").write_text(json.dumps(manifest))
+                        before = snapshot()
+                        try:
+                            with patch.object(media.worker, "read_identity", side_effect=self.identity) as execute:
+                                with self.assertRaisesRegex(ValueError, "Core assembly must not be executable"):
+                                    media.stage(self.host, self.controller, self.reader, self.launcher,
+                                                self.systemd, self.output, COMMIT, "en", mode, *extra)
+                                execute.assert_not_called()
+                            self.assertFalse(self.output.exists())
+                            self.assertEqual(snapshot(), before)
+                        finally:
+                            core.chmod(0o644)
+                            (self.reader / "worker.installation.json").write_bytes(self.original_reader)
 
     def test_source_bound_create_only_installation_keeps_reader_and_sources_unchanged(self):
         count = self.run_stage()
