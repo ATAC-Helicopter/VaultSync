@@ -209,8 +209,9 @@ failed alternatives when another candidate supplies coverage.
 
 The entire supplied graph is validated before evaluation, including disconnected
 nodes and unselected alternatives. Unsupported relations, duplicate subject IDs,
-duplicate requirement names, duplicate/empty candidate identities, missing node
-bindings, cycles and excessive input return an explicit invalid result with no
+duplicate requirement names, duplicate/empty candidate identities, duplicate nonempty
+observation identities across nodes (including disconnected or stale observations),
+missing node bindings, cycles and excessive input return an explicit invalid result with no
 assessment. Limits are 256 nodes, 1,024 requirements, 1,024 candidate references
 and 64 nodes on any dependency path. Shared DAG paths obey the longest-path limit
 independently of input order. Missing references are requirements to resolve,
