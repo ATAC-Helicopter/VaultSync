@@ -30,13 +30,30 @@ class LinuxStartupQualificationTests(unittest.TestCase):
     def test_owned_visible_window_has_positive_dimensions(self):
         for geometry in ("WIDTH=0\nHEIGHT=700", "WIDTH=800", "WIDTH=bad\nHEIGHT=700"):
             with self.subTest(geometry=geometry), \
-                    mock.patch.object(smoke, "xdotool", side_effect=["42", "11", geometry]), \
+                    mock.patch.object(smoke, "xdotool", side_effect=["42", "11", "VaultSync", geometry]), \
                     mock.patch.object(smoke.os, "getpgid", return_value=10):
                 self.assertIsNone(smoke.owned_visible_window(10))
-        with mock.patch.object(smoke, "xdotool", side_effect=["42", "11", "WIDTH=800\nHEIGHT=700"]), \
+        with mock.patch.object(smoke, "xdotool", side_effect=["42", "11", "VaultSync", "WIDTH=800\nHEIGHT=700"]), \
                 mock.patch.object(smoke.os, "getpgid", return_value=10):
-            self.assertEqual({"window": "42", "pid": 11, "width": 800, "height": 700},
+            self.assertEqual({"window": "42", "pid": 11, "width": 800, "height": 700, "title": "VaultSync"},
                              smoke.owned_visible_window(10))
+
+    def test_each_canonical_localized_title_is_accepted(self):
+        titles = smoke.main_window_titles()
+        self.assertTrue({"VaultSync", "볼트싱크", "Sinkronisasi Vault"}.issubset(titles))
+        for title in titles:
+            with self.subTest(title=title), \
+                    mock.patch.object(smoke, "xdotool",
+                                      side_effect=["42", "11", title, "WIDTH=800\nHEIGHT=700"]), \
+                    mock.patch.object(smoke.os, "getpgid", return_value=10):
+                self.assertEqual(title, smoke.owned_visible_window(10)["title"])
+
+    def test_owned_non_main_window_is_not_success(self):
+        for title in ("", "VaultSync error", "Error", "Sinkronisasi Vault settings"):
+            with self.subTest(title=title), \
+                    mock.patch.object(smoke, "xdotool", side_effect=["42", "11", title]), \
+                    mock.patch.object(smoke.os, "getpgid", return_value=10):
+                self.assertIsNone(smoke.owned_visible_window(10))
 
     def test_living_process_without_window_times_out(self):
         process = mock.Mock(pid=10)

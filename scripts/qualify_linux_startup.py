@@ -13,12 +13,22 @@ from pathlib import Path
 
 
 def xdotool(*args):
-    result = subprocess.run(["xdotool", *args], capture_output=True, text=True, timeout=5)
+    result = subprocess.run(["xdotool", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=5)
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def main_window_titles():
+    localization = Path(__file__).resolve().parents[1] / "Localization"
+    titles = {json.loads(path.read_text(encoding="utf-8-sig"))["Shell.Title"]
+              for path in localization.glob("strings.*.json")}
+    if "VaultSync" not in titles or any(not isinstance(t, str) or not t for t in titles):
+        raise RuntimeError("Canonical main window titles missing or invalid")
+    return titles
+
+
 def owned_visible_window(group):
-    for window in xdotool("search", "--onlyvisible", "--name", "^VaultSync$").splitlines():
+    titles = main_window_titles()
+    for window in xdotool("search", "--onlyvisible", "--name", ".+").splitlines():
         if not window.isdecimal():
             continue
         try:
@@ -26,6 +36,9 @@ def owned_visible_window(group):
             if pid <= 0 or os.getpgid(pid) != group:
                 continue
         except (ValueError, ProcessLookupError, PermissionError):
+            continue
+        title = xdotool("getwindowname", window)
+        if title not in titles:
             continue
         # An independently owned, mapped window must also have usable bounds.
         geometry = dict(line.split("=", 1) for line in
@@ -35,7 +48,7 @@ def owned_visible_window(group):
         except (KeyError, ValueError):
             continue
         if width > 0 and height > 0:
-            return {"window": window, "pid": pid, "width": width, "height": height}
+            return {"window": window, "pid": pid, "width": width, "height": height, "title": title}
     return None
 
 
