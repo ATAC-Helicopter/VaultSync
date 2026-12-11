@@ -20,7 +20,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 
 - [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
 - [BUG-19059] Recompute deferred backup hashes for changed files before verification.
-- [#910] Establish missing backup reference hashes before copying and prevent later source edits from rewriting the expected hashes of an already committed backup. (@ameenalqershi)
+- [BUG-19060] Establish missing backup reference hashes before copying and prevent later source edits from rewriting the expected hashes of an already committed backup. (@ameenalqershi)
 
 ### Security
 
