@@ -184,6 +184,70 @@ public sealed class DiskImagePayloadVerificationServiceTests
         Assert.Equal(0, source.Position);
     }
 
+    [Theory]
+    [InlineData("wrong-digest", 512, DiskImagePayloadVerificationState.Incomplete, "image.missing-part")]
+    [InlineData("wrong-digest", 4096, DiskImagePayloadVerificationState.Incomplete, "image.missing-part")]
+    [InlineData("wrong-stream", 512, DiskImagePayloadVerificationState.Incomplete, "image.missing-part")]
+    [InlineData("wrong-stream", 4096, DiskImagePayloadVerificationState.Incomplete, "image.missing-part")]
+    [InlineData("unreadable", 512, DiskImagePayloadVerificationState.Invalid, "image.unreadable-part")]
+    [InlineData("unreadable", 4096, DiskImagePayloadVerificationState.Invalid, "image.unreadable-part")]
+    [InlineData("shared-stream", 512, DiskImagePayloadVerificationState.Invalid, "image.duplicate-part-stream")]
+    [InlineData("shared-stream", 4096, DiskImagePayloadVerificationState.Invalid, "image.duplicate-part-stream")]
+    public async Task InvalidLaterPartBindingRefusesBeforeAnyRead(string fault, int sector,
+        DiskImagePayloadVerificationState expectedState, string expectedReason)
+    {
+        Guid other = Guid.NewGuid();
+        Guid unrelated = Guid.NewGuid();
+        byte[] bytes = new byte[sector];
+        string digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        using var first = new MemoryStream(bytes, writable: false);
+        using var second = new MemoryStream(bytes, writable: false);
+        if (fault == "unreadable")
+            second.Dispose();
+        var request = new DiskImagePayloadVerificationRequest(
+            new((ulong)sector * 2, (uint)sector, [new(PartId, (ulong)sector), new(other, (ulong)sector)],
+                [new(0, (ulong)sector, DiskImageExtentKind.Stored, PartId),
+                 new((ulong)sector, (ulong)sector, DiskImageExtentKind.Stored, other)], true),
+            [new(PartId, digest), new(fault == "wrong-digest" ? unrelated : other, digest)]);
+        var streams = new Dictionary<Guid, Stream>
+        {
+            [PartId] = first,
+            [fault == "wrong-stream" ? unrelated : other] = fault == "shared-stream" ? first : second
+        };
+        var result = await DiskImagePayloadVerificationService.VerifyAsync(request, streams);
+        Assert.Equal(expectedState, result.State);
+        Assert.Equal(expectedReason, result.Reason);
+        Assert.Equal(0UL, result.VerifiedBytes);
+        Assert.Equal(0, first.Position);
+        if (second.CanRead)
+            Assert.Equal(0, second.Position);
+        Assert.Null(result.VerifiedSinglePayloadSha256);
+    }
+
+    [Theory]
+    [InlineData(512)]
+    [InlineData(4096)]
+    public async Task DistinctStreamsWithIdenticalBytesRemainValidInAnyDictionaryOrder(int sector)
+    {
+        Guid other = Guid.NewGuid();
+        byte[] bytes = new byte[sector];
+        string digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        using var first = new MemoryStream(bytes, writable: false);
+        using var second = new MemoryStream(bytes, writable: false);
+        var request = new DiskImagePayloadVerificationRequest(
+            new((ulong)sector * 2, (uint)sector, [new(PartId, (ulong)sector), new(other, (ulong)sector)],
+                [new(0, (ulong)sector, DiskImageExtentKind.Stored, PartId),
+                 new((ulong)sector, (ulong)sector, DiskImageExtentKind.Stored, other)], true),
+            [new(other, digest), new(PartId, digest)]);
+        var result = await DiskImagePayloadVerificationService.VerifyAsync(request,
+            new Dictionary<Guid, Stream> { [other] = second, [PartId] = first });
+        Assert.Equal(DiskImagePayloadVerificationState.PayloadsVerified, result.State);
+        Assert.Equal((ulong)sector * 2, result.VerifiedBytes);
+        Assert.Null(result.VerifiedSinglePayloadSha256);
+        Assert.Equal(sector, first.Position);
+        Assert.Equal(sector, second.Position);
+    }
+
     private static DiskImagePayloadVerificationRequest Request() => new(
         new DiskImageCoveragePlan(1024, 512, [new(PartId, 512)],
             [new(0, 512, DiskImageExtentKind.Stored, PartId),
