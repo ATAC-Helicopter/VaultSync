@@ -932,11 +932,25 @@ public partial class ProjectsViewModel : ViewModelBase
 
     private static List<DiscoveredProject> CreateProjectSources(IReadOnlyList<DiscoveredProject> discovered, IReadOnlyList<Project> registeredProjects)
     {
-        var projectSources = new List<DiscoveredProject>(discovered);
+        var projectSources = new List<DiscoveredProject>();
         var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var registeredPaths = new HashSet<string>(
+            registeredProjects.Select(project => NormalizeProjectPath(project.RootPath))
+                .Where(path => !string.IsNullOrWhiteSpace(path)),
+            StringComparer.OrdinalIgnoreCase);
+        var importedNames = new HashSet<string>(
+            registeredProjects.Where(project => project.IsImported).Select(project => project.Name),
+            StringComparer.OrdinalIgnoreCase);
         foreach (var item in discovered)
         {
             var normalized = NormalizeProjectPath(item.Path);
+            // Names are registration keys. A same-named but unbound folder
+            // must not acquire an imported project's identity or source actions.
+            // An explicitly registered path still takes precedence.
+            if (importedNames.Contains(item.Name) && !registeredPaths.Contains(normalized))
+                continue;
+
+            projectSources.Add(item);
             if (!string.IsNullOrWhiteSpace(normalized))
                 seenPaths.Add(normalized);
         }
