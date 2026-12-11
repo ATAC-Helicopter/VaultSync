@@ -17,6 +17,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 - [VS-1980] Select the newest stable update by version, including releases published from an exact commit.
 - [VS-1909] Refuse Apple APFS partitions in offline Linux capture and raw recovery.
 - [VS-1995] Keep imported project identities separate from unrelated folders with matching names. (@ameenalqershi)
+- [VS-1995] Preserve the selected project when switching between grouped and ungrouped project lists. (@ameenalqershi)
 - [VS-1919] Reject duplicate observation identities across recovery dependency graphs. (@ameenalqershi)
 - [VS-1917] Validate every raw image part binding before consuming payload streams. (@ameenalqershi)
 
