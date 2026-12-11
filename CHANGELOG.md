@@ -12,12 +12,19 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 ### Changed
 
 - [VS-1998] Record interface stalls and recovery outside the UI thread.
+- [VS-1980] Restore Sonar coverage reporting with XML-compatible Avalonia helper names (coverage follow-up to #908).
+- [VS-1980] Select the newest stable update by version, including releases published from an exact commit.
 - [VS-1909] Refuse Apple APFS partitions in offline Linux capture and raw recovery.
 
 ### Fixed
 
 - [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
+- [BUG-19059] Recompute deferred backup hashes for changed files before verification.
 - [#910] Establish missing backup reference hashes before copying and prevent later source edits from rewriting the expected hashes of an already committed backup. (@ameenalqershi)
+
+### Security
+
+- [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
 
 ## [1.9.0-beta.2] - 2026-11-26
 
