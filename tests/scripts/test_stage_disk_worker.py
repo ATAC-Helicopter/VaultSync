@@ -74,16 +74,25 @@ class StageDiskWorkerTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "Unix executable modes required")
     def test_executable_core_is_rejected_before_execution_or_output(self):
+        def snapshot(directory):
+            return {path.name: (path.read_bytes(), path.stat().st_mode)
+                    for path in directory.iterdir()}
         for directory in (self.app, self.source):
             core = directory / "VaultSync.Core.dll"
-            core.chmod(0o755)
-            with patch.object(worker, "read_identity", return_value=IDENTITY) as execute:
-                with self.assertRaisesRegex(ValueError, "Core assembly must not be executable"):
-                    worker.stage(self.source, self.app, COMMIT)
-                execute.assert_not_called()
-            self.assertFalse((self.app / "DiskWorker").exists())
-            self.assertTrue(core.stat().st_mode & 0o111)
-            core.chmod(0o644)
+            for bit in (0o100, 0o010, 0o001, 0o111):
+                with self.subTest(role=directory.name, mode=oct(0o644 | bit)):
+                    core.chmod(0o644 | bit)
+                    before = snapshot(self.app), snapshot(self.source)
+                    try:
+                        with patch.object(worker, "read_identity", return_value=IDENTITY) as execute:
+                            with self.assertRaisesRegex(ValueError, "Core assembly must not be executable"):
+                                worker.stage(self.source, self.app, COMMIT)
+                            execute.assert_not_called()
+                        self.assertFalse((self.app / "DiskWorker").exists())
+                        self.assertEqual(list(self.app.glob(".worker-build-*")), [])
+                        self.assertEqual((snapshot(self.app), snapshot(self.source)), before)
+                    finally:
+                        core.chmod(0o644)
 
     def test_stages_exact_complete_closure_and_manifest_without_changing_source(self):
         before = {path.name: path.read_bytes() for path in self.source.iterdir()}
