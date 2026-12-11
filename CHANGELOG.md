@@ -18,6 +18,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 - [VS-1909] Refuse Apple APFS partitions in offline Linux capture and raw recovery.
 - [VS-1995] Keep imported project identities separate from unrelated folders with matching names. (@ameenalqershi)
 - [VS-1919] Reject duplicate observation identities across recovery dependency graphs. (@ameenalqershi)
+- [VS-1917] Validate every raw image part binding before consuming payload streams. (@ameenalqershi)
 
 ### Fixed
 

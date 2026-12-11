@@ -257,7 +257,10 @@ lengths beyond the image capacity or not aligned to the logical sector,
 reads in 128 KiB chunks, rejects missing/truncated/extra bytes and mismatched digests, and
 honors cancellation. The caller owns the streams; this service opens no path,
 allocates no capacity-sized buffer and writes no destination. A malformed or
-unfinished coverage plan fails before any part is read.
+unfinished coverage plan fails before any part is read. All part IDs must bind to their
+own readable stream and digest before any payload read; reusing the same stream
+instance for multiple part IDs is invalid. Separate streams with identical bytes
+remain valid. This does not establish physical source identity or stream stability.
 
 `PayloadsVerified` means only that the supplied streams matched the supplied
 digests. Those digests are not yet bound to a serialized manifest root or
