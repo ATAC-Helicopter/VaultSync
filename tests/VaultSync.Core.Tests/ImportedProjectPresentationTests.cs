@@ -196,6 +196,54 @@ public sealed class ImportedProjectPresentationTests
         Assert.Equal(0, selected.SizeBytes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CollidingFolderCannotChangeStoredIdentityHistoryOrSourceActions(bool sourceAvailable)
+    {
+        using var root = new TempDirectory();
+        using var configScope = new TestAppConfigScope();
+        var config = new AppConfig { DbPath = Path.Combine(root.Path, "vault.db"), ProjectsRoot = root.Path };
+        var repo = TestRepository.Create(config.DbPath);
+        string originalPath = Path.Combine(root.Path, "registered");
+        if (sourceAvailable)
+            Directory.CreateDirectory(originalPath);
+        string otherPath = Directory.CreateDirectory(Path.Combine(root.Path, "Remote")).FullName;
+        string witness = Path.Combine(otherPath, "witness.txt");
+        File.WriteAllText(witness, "unrelated data");
+        const string externalId = "imported-project-identity";
+        int id = repo.AddProject(new Project
+        {
+            Name = "Remote", RootPath = originalPath, Preset = "generic", IsImported = true,
+            ExternalId = externalId, NeedsRestore = !sourceAvailable, Tags = "imported-tag"
+        });
+        int snapshot = repo.CreateSnapshot(id, 1, 73);
+        var discovered = new DiscoveredProject[] { new("Remote", otherPath, null, null) };
+
+        for (int refresh = 0; refresh < 2; refresh++)
+        {
+            var item = Assert.Single(BuildItems(config, discovered));
+            Assert.Equal(id, item.ProjectId);
+            Assert.Equal(externalId, item.ExternalId);
+            Assert.Equal(originalPath, item.Path);
+            Assert.Equal(sourceAvailable, item.IsLocalSourceAvailable);
+            Assert.True(item.IsImported);
+            Assert.Equal("imported-tag", item.TagsCsv);
+            var vm = new ProjectsViewModel { SelectedProject = item };
+            Assert.Equal(sourceAvailable, vm.SnapshotCommand.CanExecute(null));
+            Assert.Equal(sourceAvailable, vm.OpenFolderCommand.CanExecute(null));
+        }
+
+        var stored = repo.GetProjectById(id)!;
+        Assert.Equal(originalPath, stored.RootPath);
+        Assert.Equal(externalId, stored.ExternalId);
+        Assert.Equal(!sourceAvailable, stored.NeedsRestore);
+        Assert.Equal("imported-tag", stored.Tags);
+        Assert.True(stored.IsImported);
+        Assert.Equal(id, repo.GetSnapshotById(snapshot)!.ProjectId);
+        Assert.Equal("unrelated data", File.ReadAllText(witness));
+    }
+
     [Fact]
     public void RestoreRetainsOriginAndMergesDiscoveryByPathDespiteDifferentFolderName()
     {
