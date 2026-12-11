@@ -179,6 +179,57 @@ public sealed class PostCopyHashTimingQaTests
         Assert.Equal(expected, Assert.Single(repo.GetFilesForSnapshot(backup.SnapshotId)).HashSha256);
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("changed-before")]
+    [InlineData("changed-during")]
+    [InlineData("io")]
+    [InlineData("denied")]
+    public async Task UnavailableOrChangedSourceCannotManufactureReference(string fault)
+    {
+        using var root = new TempDirectory();
+        string source = Directory.CreateDirectory(Path.Combine(root.Path, "source")).FullName;
+        string file = Path.Combine(source, "generation.bin");
+        File.WriteAllBytes(file, "original"u8.ToArray());
+        var repo = TestRepository.Create(Path.Combine(root.Path, "qa.db"));
+        int projectId = TestRepository.AddProject(repo, "Missing reference QA", source, preset: string.Empty);
+        Project project = repo.GetProjectById(projectId)!;
+        int snapshotId = await new SnapshotService(repo, new HashService()).CreateSnapshotAsync(project, fullHash: true, hashNow: false);
+        Assert.True(string.IsNullOrWhiteSpace(Assert.Single(repo.GetFilesForSnapshot(snapshotId)).HashSha256));
+        if (fault == "missing")
+            File.Delete(file);
+        else if (fault == "changed-before")
+            File.AppendAllText(file, "changed");
+
+        var hasher = new CallbackHashService(async (path, token) =>
+        {
+            if (fault == "io")
+                throw new IOException("Injected source read failure");
+            if (fault == "denied")
+                throw new UnauthorizedAccessException("Injected source access denial");
+            string hash = await new HashService().Sha256Async(path, token);
+            if (fault == "changed-during")
+                File.AppendAllText(path, "changed");
+            return hash;
+        });
+
+        Assert.Equal(0, await new SnapshotService(repo, hasher).HashMissingFilesAsync(project, snapshotId));
+        Assert.True(string.IsNullOrWhiteSpace(Assert.Single(repo.GetFilesForSnapshot(snapshotId)).HashSha256));
+        Assert.Equal(fault is "missing" or "changed-before" ? 0 : 1, hasher.Calls);
+    }
+
+    private sealed class CallbackHashService(Func<string, CancellationToken, Task<string>> callback) : HashService
+    {
+        private int _calls;
+        public int Calls => Volatile.Read(ref _calls);
+
+        public override Task<string> Sha256Async(string file, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _calls);
+            return callback(file, ct);
+        }
+    }
+
     private sealed class FixedConfigStore(string database) : IAppConfigStore
     {
         private readonly AppConfig _config = new();
