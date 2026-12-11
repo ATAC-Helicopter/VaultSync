@@ -133,6 +133,70 @@ public sealed class ImportedProjectPresentationTests
     }
 
     [Fact]
+    public void LinuxHiddenPathDoesNotHideCaseDistinctImportedSource()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var root = new TempDirectory();
+        using var configScope = new TestAppConfigScope();
+        var config = new AppConfig { DbPath = Path.Combine(root.Path, "vault.db"), ProjectsRoot = root.Path };
+        var repo = TestRepository.Create(config.DbPath);
+        string registeredPath = Directory.CreateDirectory(Path.Combine(root.Path, "Remote")).FullName;
+        string hiddenPath = Directory.CreateDirectory(Path.Combine(root.Path, "REMOTE")).FullName;
+        config.Behavior.HiddenProjectPaths.Add(hiddenPath);
+        int id = repo.AddProject(new Project { Name = "Imported", RootPath = registeredPath, Preset = "generic", IsImported = true });
+
+        var item = Assert.Single(BuildItems(config,
+            [new DiscoveredProject("Remote", registeredPath, null, null),
+             new DiscoveredProject("REMOTE", hiddenPath, null, null)]));
+
+        Assert.Equal(id, item.ProjectId);
+        Assert.Equal(registeredPath, item.Path);
+        Assert.True(item.IsImported);
+        Assert.True(item.IsLocalSourceAvailable);
+        Assert.True(Directory.Exists(hiddenPath));
+    }
+
+    [Fact]
+    public void SelectionRestorePrefersExactRegisteredName()
+    {
+        using var configScope = new TestAppConfigScope();
+        var viewModel = new ProjectsViewModel();
+        var first = new ProjectItemViewModel { Name = "REMOTE", ProjectId = 1, IsImported = true };
+        var second = new ProjectItemViewModel { Name = "Remote", ProjectId = 2, IsImported = true };
+        viewModel.Projects.Add(first);
+        viewModel.Projects.Add(second);
+        typeof(ProjectsViewModel).GetField("_lastSelectedProjectName", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(viewModel, second.Name);
+        typeof(ProjectsViewModel).GetMethod("RestoreProjectSelection", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(viewModel, [false]);
+
+        Assert.Same(second, viewModel.SelectedProject);
+    }
+
+    [Fact]
+    public void DelayedHistoryForCaseDistinctNameCannotPopulateAnotherProject()
+    {
+        using var configScope = new TestAppConfigScope();
+        var viewModel = new ProjectsViewModel();
+        var selected = new ProjectItemViewModel { Name = "REMOTE", ProjectId = 2, IsImported = true, IsRegistered = true };
+        // Set the backing field to isolate the completion callback from asynchronous
+        // database loading and deliberately reuse the current refresh token.
+        typeof(ProjectsViewModel).GetField("_selectedProject", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(viewModel, selected);
+        int token = (int)typeof(ProjectsViewModel).GetField("_selectedProjectHistoryToken", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(viewModel)!;
+        var history = new List<ProjectSnapshotViewModel> { new(DateTime.UtcNow, 42) };
+
+        typeof(ProjectsViewModel).GetMethod("ApplySnapshotHistory", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(viewModel, [token, "Remote", history]);
+
+        Assert.False(selected.SnapshotHistoryLoaded);
+        Assert.Equal(0, selected.SizeBytes);
+    }
+
+    [Fact]
     public void RestoreRetainsOriginAndMergesDiscoveryByPathDespiteDifferentFolderName()
     {
         using var root = new TempDirectory();
