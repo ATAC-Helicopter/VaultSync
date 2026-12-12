@@ -144,8 +144,15 @@ namespace VaultSync.UI.ViewModels
                     _ = await snapshotService.HashMissingFilesAsync(project, latest.SnapshotId, CancellationToken.None);
 
                     var verifyService = new VerifyService(_repo, new HashService());
-                    string folder = Path.Combine(backupRoot, latest.Path ?? string.Empty);
-                    _ = await verifyService.VerifyAsync(project, folder, 100, full: true, CancellationToken.None);
+                    VerifyResult? result = await verifyService.VerifyStoredBackupAsync(latest, backupRoot, CancellationToken.None);
+                    if (result is null)
+                    {
+                        Console.WriteLine($"[Backup] Byte verification skipped for encrypted backup {latest.Id}.");
+                        return;
+                    }
+                    if (result.Failures.Count > 0)
+                        throw new InvalidDataException($"{result.Failures.Count} of {result.Checked} stored files failed verification.");
+
                     Console.WriteLine($"[Backup] Verification complete: project='{project.Name}', backupId={latest.Id}");
                 }
                 catch (Exception vex)

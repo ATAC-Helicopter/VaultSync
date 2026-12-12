@@ -120,7 +120,6 @@ namespace VaultSync.UI.Services
         private const string ReleasesEndpointBase = "repos/ATAC-Helicopter/VaultSync/releases";
         private const int ReleasesPerPage = 10;
         private const int MaxReleasePages = 1;
-        private const string StableBranchName = "stable";
         private const string DevBranchName = "dev";
         private const int MaxReleaseManifestBytes = 1024 * 1024;
 
@@ -373,15 +372,15 @@ namespace VaultSync.UI.Services
 
         private sealed record ReleasePageResult(List<GitHubRelease>? Releases, string? ETag, bool UseCache);
 
-        private static GitHubRelease? SelectStableCandidate(List<GitHubRelease> releases)
-        {
-            GitHubRelease? stableBranch = releases
-                .Where(r => !r.Draft && !r.Prerelease && string.Equals(r.TargetCommitish, StableBranchName, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(r => r.PublishedAt ?? DateTime.MinValue)
-                .FirstOrDefault();
-
-            return stableBranch ?? releases.FirstOrDefault(r => !r.Draft && !r.Prerelease);
-        }
+        internal static GitHubRelease? SelectStableCandidate(List<GitHubRelease> releases) =>
+            releases
+                .Where(release => !release.Draft && !release.Prerelease &&
+                    string.IsNullOrEmpty(VersionHelper.GetPrereleaseLabel(release.TagName)))
+                .Select(release => (Release: release, Version: VersionHelper.TryParse(release.TagName)))
+                .Where(candidate => candidate.Version is not null)
+                .OrderByDescending(candidate => candidate.Version)
+                .ThenByDescending(candidate => candidate.Release.PublishedAt)
+                .FirstOrDefault().Release;
 
         private static GitHubRelease? SelectBetaCandidate(List<GitHubRelease> releases)
         {
@@ -420,7 +419,7 @@ namespace VaultSync.UI.Services
             return stableCandidate;
         }
 
-        private sealed class GitHubRelease
+        internal sealed class GitHubRelease
         {
             [JsonPropertyName("tag_name")]
             public string? TagName { get; set; }
