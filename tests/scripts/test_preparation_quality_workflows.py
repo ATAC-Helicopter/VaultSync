@@ -57,11 +57,37 @@ class PreparationQualityWorkflowTests(unittest.TestCase):
                     self.assertEqual(dict.fromkeys(("workflows_changed", "templates_changed", "scripts_changed", "release_changed", "store_changed"), "true"),
                                      dict(line.split("=") for line in output.read_text().splitlines()))
 
+    def test_missing_sonar_configuration_is_not_a_success_in_official_repository(self):
+        workflow = (WORKFLOWS / "sonarqube.yml").read_text()
+        body = workflow.split("      - name: Check SonarQube configuration\n", 1)[1].split("      - name: Checkout", 1)[0]
+        shell = "\n".join(line[10:] for line in body.split("        run: |\n", 1)[1].splitlines() if line.strip())
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            for repo, configured, expected in (
+                ("ATAC-Helicopter/VaultSync", False, 1),
+                ("ATAC-Helicopter/VaultSync", True, 0),
+                ("example/VaultSync", False, 0),
+            ):
+                with self.subTest(repo=repo, configured=configured):
+                    output.write_text("")
+                    env = {**os.environ, "GITHUB_OUTPUT": str(output), "SONAR_TOKEN": "",
+                           "SONAR_ORGANIZATION": "", "SONAR_PROJECT_KEY": ""}
+                    if configured:
+                        env.update(SONAR_TOKEN="test-only", SONAR_ORGANIZATION="test-only", SONAR_PROJECT_KEY="test-only")
+                    result = subprocess.run(["bash", "-ec", shell.replace("${{ github.repository }}", repo)],
+                                            env=env, capture_output=True, text=True)
+                    self.assertEqual(expected, result.returncode)
+                    if expected:
+                        self.assertEqual("", output.read_text())
+                        self.assertIn("trusted upstream qualification required", result.stdout)
+                    else:
+                        self.assertEqual(f"configured={str(configured).lower()}\n", output.read_text())
+
     def test_sonar_waits_for_actual_gate_and_does_not_grant_fork_secrets(self):
         s = (WORKFLOWS / "sonarqube.yml").read_text()
         self.assertIn("/d:sonar.qualitygate.wait=true", s)
         self.assertIn("/d:sonar.qualitygate.timeout=300", s)
-        self.assertIn("SonarQube configuration missing for trusted upstream analysis.", s)
+        self.assertIn("SonarQube configuration missing for official analysis; trusted upstream qualification required.", s)
         self.assertNotIn("pull_request_target", s)
         self.assertIn('sonar.scm.revision="${EXPECTED_SOURCE_SHA}"', s)
         self.assertIn("scripts/validate_sonar_coverage.py", s)

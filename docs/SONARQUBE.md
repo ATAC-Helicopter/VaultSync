@@ -23,7 +23,7 @@ Import the repository into SonarQube Cloud and configure these GitHub repository
 - Variable `SONAR_PROJECT_KEY`: SonarQube Cloud project key.
 - Optional variable `SONAR_HOST_URL`: defaults to `https://sonarcloud.io` when omitted.
 
-The workflow is guarded. Missing configuration fails trusted runs in the official repository. Fork PRs and unconfigured personal copies cannot receive repository secrets; their skipped analysis is not an accepted quality gate.
+The workflow is guarded. Missing configuration fails runs in the official repository, including fork PRs without a Sonar token. Unconfigured personal copies may skip analysis; their skipped analysis is not an accepted quality gate.
 
 ## Workflow
 
@@ -33,7 +33,7 @@ The workflow lives in `.github/workflows/sonarqube.yml` and runs on:
 - Pushes to `Dev`, `Stable`, and the 1.9.0 preparation branch (release branches use their PR analysis).
 - Manual `workflow_dispatch` runs.
 
-Keep the workflow exclusions and repository branch-protection requirement aligned with the active SonarQube quality gate. Missing secrets remain an intentional skip for forks and unconfigured copies of the repository.
+Keep the workflow exclusions and repository branch-protection requirement aligned with the active SonarQube quality gate. Missing secrets remain an intentional skip only for unconfigured personal copies outside the official repository.
 
 ## Coverage collection health
 

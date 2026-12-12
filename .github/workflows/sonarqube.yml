@@ -52,13 +52,11 @@ jobs:
             configured=false
           fi
 
-          # Fork pull requests intentionally receive no repository secrets.
-          # Their skipped analysis is not permission to merge. On trusted
-          # upstream runs missing configuration must fail rather than appear green.
-          if [[ "$configured" != true && "${{ github.repository }}" == "ATAC-Helicopter/VaultSync" &&
-                ( "${{ github.event_name }}" != "pull_request" ||
-                  "${{ github.event.pull_request.head.repo.full_name }}" == "${{ github.repository }}" ) ]]; then
-            echo "::error::SonarQube configuration missing for trusted upstream analysis."
+          # Never treat missing credentials in the official repository as a
+          # successful analysis. Fork PRs must use a maintainer-reviewed
+          # trusted upstream qualification path; never expose repository secrets.
+          if [[ "$configured" != true && "${{ github.repository }}" == "ATAC-Helicopter/VaultSync" ]]; then
+            echo "::error::SonarQube configuration missing for official analysis; trusted upstream qualification required."
             exit 1
           fi
 
