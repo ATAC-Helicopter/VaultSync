@@ -239,6 +239,78 @@ public sealed class VerifyServiceTests : IDisposable
             new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination, cancelled.Token));
     }
 
+    [Fact]
+    public async Task VerifyStoredBackupAsync_ReportsLinkedFileAsUnsafeEvenWhenBytesMatch()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // Symlink privileges are not guaranteed on Windows runners.
+
+        var fixture = CreateFixture();
+        string folder = Directory.CreateDirectory(Path.Combine(fixture.Destination, "backup")).FullName;
+        byte[] original = "original"u8.ToArray();
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original));
+        string outside = Path.Combine(_tempDir.Path, "outside.txt");
+        File.WriteAllBytes(outside, original);
+        File.CreateSymbolicLink(Path.Combine(folder, "linked.txt"), outside);
+        File.WriteAllBytes(Path.Combine(folder, "valid.txt"), original);
+        int snapshot = fixture.Repository.CreateSnapshot(fixture.Project.Id, 2, 16);
+        fixture.Repository.InsertFiles(snapshot, [
+            new FileEntry("linked.txt", 8, DateTime.UtcNow, hash),
+            new FileEntry("valid.txt", 8, DateTime.UtcNow, hash)]);
+        var backup = new Backup { ProjectId = fixture.Project.Id, SnapshotId = snapshot, Path = folder };
+
+        VerifyResult result = Assert.IsType<VerifyResult>(
+            await new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination));
+
+        Assert.Equal(2, result.Checked);
+        Assert.Equal(1, result.Passed);
+        VerifyMismatch mismatch = Assert.Single(result.Failures);
+        Assert.Equal("linked.txt", mismatch.RelPath);
+        Assert.Equal("object_unsafe", mismatch.Reason);
+        Assert.Equal(hash, mismatch.Expected);
+        Assert.Null(mismatch.Actual);
+        Assert.Equal(original, File.ReadAllBytes(outside));
+    }
+
+    [Fact]
+    public async Task VerifyStoredBackupAsync_ReportsUnsupportedZipEntryAsUnreadable()
+    {
+        var fixture = CreateFixture();
+        string folder = Directory.CreateDirectory(Path.Combine(fixture.Destination, "backup")).FullName;
+        string archive = Path.Combine(folder, BackupArchiveCryptoService.PlainArchiveFileName);
+        byte[] original = "original"u8.ToArray();
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original));
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        {
+            using var stream = zip.CreateEntry("data.txt", CompressionLevel.NoCompression).Open();
+            stream.Write(original);
+        }
+        // Preserve the ZIP directory and name, but make its single entry's
+        // compression method unsupported. This is a real unreadable payload.
+        byte[] bytes = File.ReadAllBytes(archive);
+        Assert.Equal(0x04034b50u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes));
+        int central = bytes.AsSpan().IndexOf(new byte[] { 0x50, 0x4b, 0x01, 0x02 });
+        Assert.True(central >= 30);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(8, 2), 99);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(central + 10, 2), 99);
+        File.WriteAllBytes(archive, bytes);
+        int snapshot = fixture.Repository.CreateSnapshot(fixture.Project.Id, 1, 8);
+        fixture.Repository.InsertFiles(snapshot, [new FileEntry("data.txt", 8, DateTime.UtcNow, hash)]);
+        var backup = new Backup { ProjectId = fixture.Project.Id, SnapshotId = snapshot, Path = folder };
+
+        VerifyResult result = Assert.IsType<VerifyResult>(
+            await new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination));
+
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(0, result.Passed);
+        VerifyMismatch mismatch = Assert.Single(result.Failures);
+        Assert.Equal("data.txt", mismatch.RelPath);
+        Assert.Equal("object_unsafe", mismatch.Reason);
+        Assert.Equal(hash, mismatch.Expected);
+        Assert.Null(mismatch.Actual);
+        Assert.Equal(bytes, File.ReadAllBytes(archive));
+    }
+
     private VerificationFixture CreateFixture()
     {
         string root = Path.Combine(_tempDir.Path, Guid.NewGuid().ToString("N"));
