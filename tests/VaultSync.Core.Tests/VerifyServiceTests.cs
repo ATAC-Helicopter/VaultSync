@@ -107,6 +107,138 @@ public sealed class VerifyServiceTests : IDisposable
         Assert.Empty(result.Failures);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VerifyStoredBackupAsync_RefusesUnavailableOrOutsideDestination(bool outside)
+    {
+        var fixture = CreateFixture();
+        string path = outside
+            ? Directory.CreateDirectory(Path.Combine(_tempDir.Path, "outside")).FullName
+            : "missing";
+        int snapshot = fixture.Repository.CreateSnapshot(fixture.Project.Id, 0, 0);
+        var backup = new Backup { ProjectId = fixture.Project.Id, SnapshotId = snapshot, Path = path };
+
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() =>
+            new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VerifyStoredBackupAsync_RefusesMissingOrForeignSnapshot(bool foreign)
+    {
+        var fixture = CreateFixture();
+        string folder = Directory.CreateDirectory(Path.Combine(fixture.Destination, "backup")).FullName;
+        int snapshot = fixture.Repository.CreateSnapshot(fixture.Project.Id, 0, 0);
+        int projectId = foreign
+            ? TestRepository.AddProject(fixture.Repository, "Other", Directory.CreateDirectory(Path.Combine(_tempDir.Path, "other")).FullName)
+            : fixture.Project.Id;
+        var backup = new Backup { ProjectId = projectId, SnapshotId = foreign ? snapshot : int.MaxValue, Path = folder };
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VerifyStoredBackupAsync_DoesNotClaimEncryptedPayloadWasVerified(bool recordedEncrypted)
+    {
+        var fixture = CreateFixture();
+        string folder = Directory.CreateDirectory(Path.Combine(fixture.Destination, "backup")).FullName;
+        File.WriteAllBytes(Path.Combine(folder, BackupArchiveCryptoService.EncryptedArchiveFileName), "opaque payload"u8.ToArray());
+        int snapshot = fixture.Repository.CreateSnapshot(fixture.Project.Id, 1, 7);
+        fixture.Repository.InsertFiles(snapshot, [new FileEntry("data.txt", 7, DateTime.UtcNow, "EXPECTED")]);
+        var backup = new Backup { ProjectId = fixture.Project.Id, SnapshotId = snapshot, Path = folder, IsEncrypted = recordedEncrypted };
+
+        Assert.Null(await new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VerifyStoredBackupAsync_ReportsMissingAndChangedSiblingsOfARegularDataZip(bool absolute)
+    {
+        var fixture = CreateFixture();
+        string folder = Directory.CreateDirectory(Path.Combine(fixture.Destination, "backup")).FullName;
+        string name = BackupArchiveCryptoService.PlainArchiveFileName;
+        byte[] original = "original"u8.ToArray();
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original));
+        File.WriteAllBytes(Path.Combine(folder, name), original);
+        File.WriteAllBytes(Path.Combine(folder, "valid.txt"), original);
+        File.WriteAllBytes(Path.Combine(folder, "changed.txt"), "changed!"u8.ToArray());
+        int snapshot = fixture.Repository.CreateSnapshot(fixture.Project.Id, 4, 32);
+        fixture.Repository.InsertFiles(snapshot, [
+            new FileEntry(name, 8, DateTime.UtcNow, hash),
+            new FileEntry("valid.txt", 8, DateTime.UtcNow, hash),
+            new FileEntry("changed.txt", 8, DateTime.UtcNow, hash),
+            new FileEntry("missing.txt", 8, DateTime.UtcNow, hash)]);
+        var backup = new Backup { ProjectId = fixture.Project.Id, SnapshotId = snapshot, Path = absolute ? folder : "backup" };
+
+        VerifyResult result = Assert.IsType<VerifyResult>(
+            await new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination));
+        Assert.Equal(4, result.Checked);
+        Assert.Equal(2, result.Passed);
+        Assert.Equal(2, result.Failures.Count);
+        Assert.Contains(result.Failures, f => f.RelPath == "missing.txt" && f.Reason == "missing" && f.Actual is null);
+        Assert.Contains(result.Failures, f => f.RelPath == "changed.txt" && f.Reason == "hash-mismatch" && f.Expected == hash && f.Actual != hash);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VerifyStoredBackupAsync_RejectsMissingFileAndAbsentReferenceInStoredPayload(bool archive)
+    {
+        var fixture = CreateFixture();
+        string folder = Directory.CreateDirectory(Path.Combine(fixture.Destination, "backup")).FullName;
+        byte[] original = "original"u8.ToArray();
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original));
+        if (archive)
+        {
+            using var zip = ZipFile.Open(Path.Combine(folder, BackupArchiveCryptoService.PlainArchiveFileName), ZipArchiveMode.Create);
+            foreach (string name in new[] { "valid.txt", "no-reference.txt" })
+            {
+                using var entry = zip.CreateEntry(name).Open();
+                entry.Write(original);
+            }
+        }
+        else
+        {
+            File.WriteAllBytes(Path.Combine(folder, "valid.txt"), original);
+            File.WriteAllBytes(Path.Combine(folder, "no-reference.txt"), original);
+        }
+        int snapshot = fixture.Repository.CreateSnapshot(fixture.Project.Id, 3, 24);
+        fixture.Repository.InsertFiles(snapshot, [
+            new FileEntry("valid.txt", 8, DateTime.UtcNow, hash.ToLowerInvariant()),
+            new FileEntry("no-reference.txt", 8, DateTime.UtcNow, ""),
+            new FileEntry("missing.txt", 8, DateTime.UtcNow, hash)]);
+        var backup = new Backup { ProjectId = fixture.Project.Id, SnapshotId = snapshot, Path = "backup" };
+
+        VerifyResult result = Assert.IsType<VerifyResult>(
+            await new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination));
+        Assert.Equal(3, result.Checked);
+        Assert.Equal(1, result.Passed);
+        Assert.Equal(2, result.Failures.Count);
+        Assert.Contains(result.Failures, f => f.RelPath == "missing.txt" && f.Reason == "missing" && f.Actual is null);
+        Assert.Contains(result.Failures, f => f.RelPath == "no-reference.txt" && f.Reason == "hash-mismatch" && f.Actual == hash);
+    }
+
+    [Fact]
+    public async Task VerifyStoredBackupAsync_PropagatesCancellation()
+    {
+        var fixture = CreateFixture();
+        string folder = Directory.CreateDirectory(Path.Combine(fixture.Destination, "backup")).FullName;
+        int snapshot = fixture.Repository.CreateSnapshot(fixture.Project.Id, 1, 8);
+        fixture.Repository.InsertFiles(snapshot, [new FileEntry("data.txt", 8, DateTime.UtcNow, "EXPECTED")]);
+        var backup = new Backup { ProjectId = fixture.Project.Id, SnapshotId = snapshot, Path = folder };
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination, cancelled.Token));
+    }
+
     private VerificationFixture CreateFixture()
     {
         string root = Path.Combine(_tempDir.Path, Guid.NewGuid().ToString("N"));
