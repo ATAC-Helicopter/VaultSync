@@ -949,9 +949,9 @@ jobs:
       - name: Ensure virtual X11 is available for Linux startup smoke tests
         if: runner.os == 'Linux'
         run: |
-          if ! command -v xvfb-run >/dev/null; then
+          if ! command -v xvfb-run >/dev/null || ! command -v xdotool >/dev/null; then
             sudo -n apt-get update
-            sudo -n apt-get install -y xvfb
+            sudo -n apt-get install -y xvfb xdotool
           fi
       - name: Exercise released updater and candidate installer
         shell: bash
