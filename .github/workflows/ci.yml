@@ -2,11 +2,11 @@ name: CI
 
 on:
   pull_request:
-    branches: [ "Dev", "Stable", "release/**" ]
+    branches: [ "Dev", "Stable", "release/**", "work/1.9-roadmap-realignment" ]
   push:
     # Release branches are validated by their required PR. Keep post-merge
     # validation on the integration and stable branches.
-    branches: [ "Dev", "Stable" ]
+    branches: [ "Dev", "Stable", "work/1.9-roadmap-realignment" ]
   workflow_dispatch:
 
 permissions:
