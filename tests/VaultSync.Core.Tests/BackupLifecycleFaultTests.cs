@@ -116,6 +116,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(project.RootPath, "changed.bin"), changedPayload);
 
         bool cancelledDuringCompression = false;
+        string observedStage = null;
         BackupService.BackupRunResult interrupted = await service.RunBackupAsync(
             project,
             backupRoot,
@@ -125,6 +126,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
                 if (cancelledDuringCompression || !status.Contains("Compressing", StringComparison.Ordinal))
                     return;
 
+                observedStage = ObserveActiveArchiveStage(dbPath);
                 cancelledDuringCompression = true;
                 service.CancelBackup(project.Id);
             },
@@ -132,6 +134,8 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             enableCheckpointedRetry: true);
 
         Assert.True(cancelledDuringCompression);
+        Assert.NotNull(observedStage);
+        Assert.False(Directory.Exists(observedStage));
         Assert.True(interrupted.Cancelled);
         Assert.Equal(0, interrupted.BackupId);
 
@@ -148,6 +152,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             Path.GetFullPath(remainingFolder));
         Assert.Empty(Directory.EnumerateFiles(projectBackupRoot, ".vaultsync_inprogress", SearchOption.AllDirectories));
         Assert.Empty(Directory.EnumerateFiles(projectBackupRoot, ".vaultsync_resume.json", SearchOption.AllDirectories));
+        AssertArchiveStagingCleaned(dbPath);
     }
 
     [Theory]
@@ -198,6 +203,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         Assert.True(Directory.Exists(projectBackupRoot));
         Assert.Empty(Directory.GetDirectories(projectBackupRoot));
         Assert.Empty(Directory.EnumerateFiles(projectBackupRoot, ".vaultsync_inprogress", SearchOption.AllDirectories));
+        AssertArchiveStagingCleaned(dbPath);
     }
 
     [Fact]
@@ -264,6 +270,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             Path.Combine(project.RootPath, "changed-upload.bin"),
             RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
         bool cancelledDuringUpload = false;
+        string observedStage = null;
         BackupService.BackupRunResult interrupted = await service.RunBackupAsync(
             project,
             backupRoot,
@@ -273,6 +280,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
                 if (cancelledDuringUpload || !status.Contains("Uploading archive", StringComparison.Ordinal))
                     return;
 
+                observedStage = ObserveActiveArchiveStage(dbPath);
                 cancelledDuringUpload = true;
                 service.CancelBackup(project.Id);
             },
@@ -282,6 +290,8 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             enableCheckpointedRetry: true);
 
         Assert.True(cancelledDuringUpload);
+        Assert.NotNull(observedStage);
+        Assert.False(Directory.Exists(observedStage));
         Assert.True(interrupted.Cancelled);
         Assert.Equal(0, interrupted.BackupId);
         Backup remaining = Assert.Single(repo.GetBackupsForProject(project.Id));
@@ -290,6 +300,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         Assert.Equal(
             Path.GetFullPath(knownGoodFolder),
             Path.GetFullPath(Assert.Single(Directory.GetDirectories(Path.GetDirectoryName(knownGoodFolder)!))));
+        AssertArchiveStagingCleaned(dbPath);
     }
 
     [Fact]
@@ -309,6 +320,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             new FixedConfigStore(CreateConfig(encrypted: false), dbPath));
 
         bool destinationRemoved = false;
+        string observedStage = null;
         await Assert.ThrowsAnyAsync<IOException>(() => service.RunBackupAsync(
             project,
             backupRoot,
@@ -318,6 +330,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
                 if (destinationRemoved || percent < 100 || !status.Contains("Uploading archive", StringComparison.Ordinal))
                     return;
 
+                observedStage = ObserveActiveArchiveStage(dbPath);
                 destinationRemoved = true;
                 string projectBackupRoot = Path.Combine(
                     backupRoot,
@@ -331,9 +344,12 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             enableCheckpointedRetry: false));
 
         Assert.True(destinationRemoved);
+        Assert.NotNull(observedStage);
+        Assert.False(Directory.Exists(observedStage));
         Assert.Empty(repo.GetBackupsForProject(project.Id));
         string projectFolder = Path.Combine(backupRoot, BackupService.GetProjectBackupFolderName(project.Name));
         Assert.Empty(Directory.GetDirectories(projectFolder));
+        AssertArchiveStagingCleaned(dbPath);
     }
 
     [Fact]
@@ -414,6 +430,285 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(false, "Compressing")]
+    [InlineData(true, "Encrypting archive")]
+    [InlineData(false, "Uploading archive")]
+    [InlineData(true, "Uploading archive")]
+    public async Task ArchivePhaseIOException_CleansStagingWithoutPublishingBackup(bool encrypted, string phase)
+    {
+        string dbPath = Path.Combine(_tempDir.Path, "phase-failure.db");
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        Project project = CreateProject(repo, encrypted);
+        await File.WriteAllBytesAsync(Path.Combine(project.RootPath, "payload.bin"),
+            RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
+        string backupRoot = Path.Combine(_tempDir.Path, "phase-failure-backups");
+        Directory.CreateDirectory(backupRoot);
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(encrypted), dbPath));
+
+        string observedStage = null;
+        IOException error = await Assert.ThrowsAnyAsync<IOException>(() => service.RunBackupAsync(
+            project, backupRoot, isAuto: false, useArchiveMode: true,
+            archiveUploadBufferBytes: 256 * 1024, enableCheckpointedRetry: false,
+            progressCallback: (_, _, status) =>
+            {
+                if (observedStage is not null || !status.Contains(phase, StringComparison.Ordinal))
+                    return;
+                observedStage = ObserveActiveArchiveStage(dbPath);
+                throw new IOException("Synthetic archive phase I/O fault");
+            }));
+
+        Assert.NotNull(observedStage);
+        Assert.Contains("Synthetic archive phase I/O fault", error.ToString(), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(observedStage));
+        AssertArchiveStagingCleaned(dbPath);
+        Assert.Empty(repo.GetBackupsForProject(project.Id));
+        string projectFolder = Path.Combine(backupRoot, BackupService.GetProjectBackupFolderName(project.Name));
+        Assert.Empty(Directory.GetDirectories(projectFolder));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentArchiveOperations_CleanupDoesNotRemoveOtherActiveStaging(bool encrypted)
+    {
+        string firstDb = Path.Combine(_tempDir.Path, "first.db");
+        string secondDb = Path.Combine(_tempDir.Path, "second.db");
+        SqliteRepository firstRepo = TestRepository.Create(firstDb);
+        SqliteRepository secondRepo = TestRepository.Create(secondDb);
+        Project firstProject = CreateProject(firstRepo, encrypted);
+        Project secondProject = CreateProject(secondRepo, encrypted);
+        await File.WriteAllBytesAsync(Path.Combine(firstProject.RootPath, "concurrent.bin"),
+            RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
+        string firstBackup = Path.Combine(_tempDir.Path, "first-backup");
+        string secondBackup = Path.Combine(_tempDir.Path, "second-backup");
+        Directory.CreateDirectory(firstBackup);
+        Directory.CreateDirectory(secondBackup);
+        var first = new BackupService(firstRepo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(encrypted), firstDb));
+        var second = new BackupService(secondRepo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(encrypted), secondDb));
+        string stagingRoot = Path.Combine(_tempDir.Path, ".vaultsync", "archive-staging");
+        var firstReady = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string secondStage = null;
+        Task<BackupService.BackupRunResult> firstRun = Task.Run(() => first.RunBackupAsync(
+            firstProject, firstBackup, isAuto: false, useArchiveMode: true,
+            progressCallback: (_, _, status) =>
+            {
+                if (firstReady.Task.IsCompleted || !status.Contains("Compressing", StringComparison.Ordinal))
+                    return;
+                string active = ObserveActiveArchiveStage(firstDb);
+                firstReady.TrySetResult(active);
+                WaitForArchiveTestGate(releaseFirst.Task);
+            }));
+        try
+        {
+            string firstStage = await firstReady.Task.WaitAsync(TimeSpan.FromSeconds(45));
+            BackupService.BackupRunResult secondResult = await second.RunBackupAsync(
+                secondProject, secondBackup, isAuto: false, useArchiveMode: true,
+                progressCallback: (_, _, status) =>
+                {
+                    if (secondStage is not null || !status.Contains("Compressing", StringComparison.Ordinal))
+                        return;
+                    secondStage = Assert.Single(Directory.EnumerateDirectories(stagingRoot),
+                        path => !string.Equals(path, firstStage, StringComparison.Ordinal));
+                    Assert.NotEmpty(Directory.EnumerateFiles(secondStage));
+                    second.CancelBackup(secondProject.Id);
+                });
+            Assert.True(secondResult.Cancelled);
+            Assert.NotNull(secondStage);
+            Assert.False(Directory.Exists(secondStage));
+            Assert.Equal(firstStage, Assert.Single(Directory.EnumerateDirectories(stagingRoot)));
+            Assert.NotEmpty(Directory.EnumerateFiles(firstStage));
+            Assert.Empty(secondRepo.GetBackupsForProject(secondProject.Id));
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            await firstRun.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+        BackupService.BackupRunResult firstResult = await firstRun;
+        Assert.False(firstResult.Cancelled);
+        Assert.Single(firstRepo.GetBackupsForProject(firstProject.Id));
+        AssertArchiveStagingCleaned(firstDb);
+    }
+
+    private static void WaitForArchiveTestGate(Task gate) =>
+        gate.WaitAsync(TimeSpan.FromSeconds(60)).GetAwaiter().GetResult();
+
+    [Fact]
+    public async Task ArchiveCleanupBlockedByFilesystem_CancelledBackupIsNotPublished()
+    {
+        string dbPath = Path.Combine(_tempDir.Path, "blocked-cleanup.db");
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        Project project = CreateProject(repo, encrypted: false);
+        await File.WriteAllBytesAsync(Path.Combine(project.RootPath, "blocked-cleanup.bin"),
+            RandomNumberGenerator.GetBytes(2 * 1024 * 1024));
+        string backupRoot = Path.Combine(_tempDir.Path, "blocked-cleanup-backups");
+        Directory.CreateDirectory(backupRoot);
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(false), dbPath));
+        string stage = null;
+        FileStream lockedWitness = null;
+        try
+        {
+            BackupService.BackupRunResult result = await service.RunBackupAsync(
+                project, backupRoot, isAuto: false, useArchiveMode: true,
+                progressCallback: (_, _, status) =>
+                {
+                    if (stage is not null || !status.Contains("Compressing", StringComparison.Ordinal))
+                        return;
+                    stage = ObserveActiveArchiveStage(dbPath);
+                    string witness = Path.Combine(stage, "cleanup-witness");
+                    if (OperatingSystem.IsWindows())
+                        lockedWitness = new FileStream(witness, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    else
+                    {
+                        File.WriteAllText(witness, "owned test fixture");
+                        File.SetUnixFileMode(stage, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                    }
+                    service.CancelBackup(project.Id);
+                });
+            Assert.True(result.Cancelled);
+            Assert.NotNull(stage);
+            Assert.Empty(repo.GetBackupsForProject(project.Id));
+            // Characterization: a real filesystem denial leaves staging behind.
+            // Do not mistake a swallowed deletion exception for successful cleanup.
+            Assert.True(Directory.Exists(stage));
+            Assert.True(File.Exists(Path.Combine(stage, "cleanup-witness")));
+        }
+        finally
+        {
+            lockedWitness?.Dispose();
+            if (stage is not null && Directory.Exists(stage))
+            {
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(stage,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                Directory.Delete(stage, recursive: true);
+            }
+        }
+        AssertArchiveStagingCleaned(dbPath);
+    }
+
+    [ArchiveStagingLabFact("VAULTSYNC_QA_STAGING_TMPFS")]
+    public async Task ArchiveStagingLinuxLab_RealVolumeExhaustionCleansLocalStaging()
+    {
+        string mount = Path.GetFullPath(Environment.GetEnvironmentVariable("VAULTSYNC_QA_STAGING_TMPFS")!);
+        DriveInfo drive = Assert.Single(DriveInfo.GetDrives(), d =>
+            string.Equals(Path.TrimEndingDirectorySeparator(d.RootDirectory.FullName),
+                Path.TrimEndingDirectorySeparator(mount), StringComparison.Ordinal));
+        Assert.Equal("tmpfs", drive.DriveFormat);
+        Assert.InRange(drive.TotalSize, 4L * 1024 * 1024, 12L * 1024 * 1024);
+        string isolatedRoot = Path.Combine(mount, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(isolatedRoot);
+        try
+        {
+            string dbPath = Path.Combine(_tempDir.Path, "quota.db");
+            string stagingDbPath = Path.Combine(isolatedRoot, "config-location.db");
+            SqliteRepository repo = TestRepository.Create(dbPath);
+            Project project = CreateProject(repo, encrypted: false);
+            string payload = Path.Combine(project.RootPath, "quota.bin");
+            await File.WriteAllBytesAsync(payload, RandomNumberGenerator.GetBytes(16 * 1024 * 1024));
+            byte[] originalHash = SHA256.HashData(await File.ReadAllBytesAsync(payload));
+            string backupRoot = Path.Combine(_tempDir.Path, "quota-backups");
+            Directory.CreateDirectory(backupRoot);
+            var service = new BackupService(repo, CreateSecretService(),
+                new FixedConfigStore(CreateConfig(false), stagingDbPath));
+            IOException error = await Assert.ThrowsAnyAsync<IOException>(() => service.RunBackupAsync(
+                project, backupRoot, isAuto: false, useArchiveMode: true, enableCheckpointedRetry: false));
+
+            Assert.Contains("No space left on device", error.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(repo.GetBackupsForProject(project.Id));
+            AssertArchiveStagingCleaned(stagingDbPath);
+            Assert.Equal(originalHash, SHA256.HashData(await File.ReadAllBytesAsync(payload)));
+            string projectFolder = Path.Combine(backupRoot, BackupService.GetProjectBackupFolderName(project.Name));
+            Assert.Empty(Directory.GetDirectories(projectFolder));
+        }
+        finally
+        {
+            Directory.Delete(isolatedRoot, recursive: true);
+        }
+    }
+
+    [ArchiveStagingLabFact("VAULTSYNC_QA_STAGING_CRASH_ROOT")]
+    public async Task ArchiveStagingLinuxLab_CrashChildPausesWithActiveArchive()
+    {
+        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("VAULTSYNC_QA_STAGING_CRASH_ROOT")!);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+        string source = Path.Combine(root, "source");
+        string destination = Path.Combine(root, "destination");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(destination);
+        await File.WriteAllBytesAsync(Path.Combine(source, "payload.bin"),
+            RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
+        string dbPath = Path.Combine(root, "crash.db");
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        int projectId = TestRepository.AddProject(repo, "CrashLab", source, preset: string.Empty);
+        Project project = repo.GetProjectById(projectId)!;
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(false), dbPath));
+        var neverReleased = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await service.RunBackupAsync(project, destination, isAuto: false, useArchiveMode: true,
+            enableCheckpointedRetry: false, progressCallback: (_, _, status) =>
+            {
+                if (!status.Contains("Compressing", StringComparison.Ordinal))
+                    return;
+                string stage = ObserveActiveArchiveStage(dbPath);
+                File.WriteAllLines(Path.Combine(root, "ready.tmp"),
+                    new[] { projectId.ToString(System.Globalization.CultureInfo.InvariantCulture), stage });
+                File.Move(Path.Combine(root, "ready.tmp"), Path.Combine(root, "ready"));
+                WaitForArchiveTestGate(neverReleased.Task);
+            });
+        Assert.Fail("The isolated test process must be killed by its owning lab runner.");
+    }
+
+    [ArchiveStagingLabFact("VAULTSYNC_QA_STAGING_CRASH_ROOT")]
+    public async Task ArchiveStagingLinuxLab_PostCrashBackupDoesNotPublishOrRemoveOrphan()
+    {
+        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("VAULTSYNC_QA_STAGING_CRASH_ROOT")!);
+        string[] receipt = File.ReadAllLines(Path.Combine(root, "ready"));
+        int projectId = int.Parse(receipt[0], System.Globalization.CultureInfo.InvariantCulture);
+        string dbPath = Path.Combine(root, "crash.db");
+        string stagingRoot = Path.Combine(root, ".vaultsync", "archive-staging");
+        string orphan = Assert.Single(Directory.EnumerateDirectories(stagingRoot));
+        Assert.Equal(receipt[1], orphan);
+        Assert.NotEmpty(Directory.EnumerateFiles(orphan));
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        Assert.Empty(repo.GetBackupsForProject(projectId));
+        Project project = repo.GetProjectById(projectId)!;
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(false), dbPath));
+        BackupService.BackupRunResult result = await service.RunBackupAsync(
+            project, Path.Combine(root, "destination"), isAuto: false,
+            useArchiveMode: true, enableCheckpointedRetry: false);
+        Assert.False(result.Cancelled);
+        Assert.Single(repo.GetBackupsForProject(projectId));
+        // Characterization, not a promise of recovery: the ordinary backup path
+        // neither adopts nor removes an orphan left by an abrupt process death.
+        Assert.Equal(orphan, Assert.Single(Directory.EnumerateDirectories(stagingRoot)));
+        Assert.NotEmpty(Directory.EnumerateFiles(orphan));
+    }
+
+    private static string ObserveActiveArchiveStage(string dbPath)
+    {
+        string stagingRoot = Path.Combine(Path.GetDirectoryName(dbPath)!, ".vaultsync", "archive-staging");
+        string runDirectory = Assert.Single(Directory.EnumerateDirectories(stagingRoot));
+        Assert.NotEmpty(Directory.EnumerateFiles(runDirectory));
+        return runDirectory;
+    }
+
+    private static void AssertArchiveStagingCleaned(string dbPath)
+    {
+        string stagingRoot = Path.Combine(Path.GetDirectoryName(dbPath)!, ".vaultsync", "archive-staging");
+        // Require evidence that the private staging location was actually used;
+        // merely asserting absence would also pass if the old temp path returned.
+        Assert.True(Directory.Exists(stagingRoot));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(stagingRoot));
+    }
+
     private Project CreateProject(SqliteRepository repo, bool encrypted)
     {
         string sourceRoot = Path.Combine(_tempDir.Path, "source");
@@ -483,5 +778,15 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             return string.Empty;
         }
+    }
+}
+
+/// <summary>Explicitly reports unavailable opt-in native staging fixtures as skipped.</summary>
+public sealed class ArchiveStagingLabFactAttribute : FactAttribute
+{
+    public ArchiveStagingLabFactAttribute(string variable)
+    {
+        if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable)))
+            Skip = "Requires the dedicated Linux staging qualification fixture.";
     }
 }
