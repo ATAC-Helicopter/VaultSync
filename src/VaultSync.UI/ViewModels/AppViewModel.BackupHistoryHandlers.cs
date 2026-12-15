@@ -1515,6 +1515,8 @@ namespace VaultSync.UI.ViewModels
             }
 
             string restoreMode = ProjectRestoreMode.Normalize(project.RestoreMode);
+            if (string.IsNullOrWhiteSpace(project.RootPath) || !Directory.Exists(project.RootPath))
+                restoreMode = ProjectRestoreMode.Sandbox;
             string projectRoot = ResolveRestoreTarget(project, restoreMode);
             if (string.IsNullOrWhiteSpace(projectRoot))
                 return RestoreBackupPreparation.Failure;
@@ -1609,29 +1611,9 @@ namespace VaultSync.UI.ViewModels
                 return sandboxRoot;
             }
 
-            if (!string.IsNullOrWhiteSpace(project.RootPath) && Directory.Exists(project.RootPath))
-                return project.RootPath;
-
-            AppConfig cfg = _configStore.GetSnapshot();
-            if (!string.IsNullOrWhiteSpace(cfg.ProjectsRoot))
-            {
-                string projectsRoot = Path.Combine(cfg.ProjectsRoot, safeProjectName);
-                Directory.CreateDirectory(projectsRoot);
-                TryUpdateProjectRootPath(project, projectsRoot);
-                RuntimeLog.WriteVerbose($"[Restore] Project root missing. Using ProjectsRoot '{projectsRoot}'.");
-                return projectsRoot;
-            }
-
-            string fallbackRoot = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                "VaultSync Restores",
-                safeProjectName);
-
-            Directory.CreateDirectory(fallbackRoot);
-            TryUpdateProjectRootPath(project, fallbackRoot);
-
-            RuntimeLog.WriteVerbose($"[Restore] Project root missing. Using fallback restore path '{fallbackRoot}'.");
-            return fallbackRoot;
+            // Never bind a restore to an unrelated folder by its display name.
+            return !string.IsNullOrWhiteSpace(project.RootPath) && Directory.Exists(project.RootPath)
+                ? project.RootPath : string.Empty;
         }
 
         private static string SanitizeProjectDirectoryName(string? projectName)
@@ -2280,6 +2262,7 @@ namespace VaultSync.UI.ViewModels
             string? cleanupError = null;
             try
             {
+                using var sourceLease = await Task.Run(() => _repo.AcquireSource(project));
                 await Task.Run(
                     () => RestoreExecutionService.RestoreAsync(
                         sandboxPath,
@@ -2787,6 +2770,8 @@ namespace VaultSync.UI.ViewModels
                     return $"{speedLabel} - {detailLabel}";
                 }
 
+                using var restoreLease = selectedRestoreMode == ProjectRestoreMode.Sandbox
+                    ? null : await Task.Run(() => _repo.AcquireSource(restoreProject));
                 Task RunRestoreAsync(string? encryptionPassword) => Task.Run(
                     () => RestoreExecutionService.RestoreAsync(
                         backupFullPath,
@@ -2892,7 +2877,7 @@ namespace VaultSync.UI.ViewModels
                 _restoreCancellations.TryRemove(restoreCardId, out _);
                 if (restoreSucceeded)
                 {
-                    Project? restoredProject = _repo.GetProjectByName(preparation.ProjectName);
+                    Project? restoredProject = _repo.GetProjectById(preparation.ProjectId);
                     bool isDirectRestore = !string.Equals(selectedRestoreMode, ProjectRestoreMode.Sandbox, StringComparison.OrdinalIgnoreCase);
                     RecordRestoreHistoryEvent(preparation, selectedRestoreMode, projectRoot);
                     if (isDirectRestore && restoredProject != null && restoredProject.NeedsRestore)

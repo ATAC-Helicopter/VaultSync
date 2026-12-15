@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Posizioni dei progetti",
+  "Locations.Add": "Aggiungi posizione",
+  "Locations.Default": "Predefinita",
+  "Locations.Relocate": "Cambia cartella di origine",
+  "Locations.Hint": "Rimuovere una posizione conserva progetti, file e cronologia dei backup.",
+  "Locations.Error": "Controlla i percorsi o ricarica le impostazioni e riprova.",
   "Recovery.Wizard.AdvancedFolder": "Avanzate: cartella immagine nota",
   "Recovery.Wizard.RefreshImages": "Aggiorna immagini",
   "Recovery.Wizard.ImagesHelp": "Seleziona una copia di ripristino. Il contenuto verrà verificato dopo la selezione.",

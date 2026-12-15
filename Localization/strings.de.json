@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Projektordner",
+  "Locations.Add": "Ordner hinzufügen",
+  "Locations.Default": "Standard",
+  "Locations.Relocate": "Quellordner ändern",
+  "Locations.Hint": "Beim Entfernen bleiben Projekte, Dateien und Sicherungsverlauf erhalten.",
+  "Locations.Error": "Pfade prüfen oder Einstellungen neu laden und erneut versuchen.",
   "Recovery.Wizard.AdvancedFolder": "Erweitert: bekannter Abbildordner",
   "Recovery.Wizard.RefreshImages": "Abbilder aktualisieren",
   "Recovery.Wizard.ImagesHelp": "Wählen Sie eine Wiederherstellungskopie. Ihr Inhalt wird nach der Auswahl geprüft.",

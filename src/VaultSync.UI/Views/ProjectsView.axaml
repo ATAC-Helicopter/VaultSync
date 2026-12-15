@@ -983,6 +983,8 @@
                     Command="{Binding DataContext.OpenFolderCommand, ElementName=Root}">
               <TextBlock Text="{infra:LocalizedString Key=Projects.Detail.OpenFolder}" />
             </Button>
+            <Button Classes="action-ghost" IsVisible="{Binding IsRegistered}" Click="OnRelocate"
+                    Content="{infra:LocalizedString Key=Locations.Relocate}"/>
             <Button x:Name="ProjectSnapshotButton"
                     Classes="action-primary"
                     Padding="14,8"

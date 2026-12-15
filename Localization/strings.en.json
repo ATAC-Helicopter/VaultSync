@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Project locations",
+  "Locations.Add": "Add location",
+  "Locations.Default": "Default",
+  "Locations.Relocate": "Change source folder",
+  "Locations.Hint": "Removing a location keeps projects, files and backup history.",
+  "Locations.Error": "Check the paths or reload the settings and try again.",
   "Recovery.Wizard.AdvancedFolder": "Advanced: known image folder",
   "Recovery.Wizard.RefreshImages": "Refresh images",
   "Recovery.Wizard.ImagesHelp": "Select a recovery copy. Its contents will be verified after selection.",

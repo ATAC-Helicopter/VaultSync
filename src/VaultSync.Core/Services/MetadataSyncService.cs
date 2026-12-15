@@ -587,57 +587,22 @@ public sealed class MetadataSyncService
                 continue;
             }
 
-            Project? existingByName = localProjects.FirstOrDefault(p =>
-                string.Equals(p.Name, metaProject.Name, StringComparison.OrdinalIgnoreCase));
-
-            if (existingByName != null)
-            {
-                string importedRoot = ResolveImportedProjectRoot(
-                    metaProject.RootPathHint,
-                    config.ProjectsRoot,
-                    metaProject.Name,
-                    metaProject.ExternalId);
-
-                if (string.IsNullOrWhiteSpace(existingByName.ExternalId))
-                {
-                    _repo.UpdateProjectExternalId(existingByName.Id, metaProject.ExternalId);
-                }
-
-                if (!string.IsNullOrWhiteSpace(importedRoot) &&
-                    ShouldRepairImportedProjectRoot(existingByName.RootPath, importedRoot))
-                {
-                    _repo.UpdateProjectPath(existingByName.Name, importedRoot, out _);
-                    existingByName = existingByName with { RootPath = importedRoot };
-                }
-
-                metadataConflictChanged |= ApplyImportedProjectSettings(
-                    existingByName.Id,
-                    config,
-                    metaProject,
-                    sourceKey,
-                    ResolveProjectWriterMachineId(metaProject, metaInfo),
-                    parsedSettings,
-                    pendingConflicts);
-                projectMap[metaProject.ExternalId] = existingByName.Id;
-                ObserveCheckpoint(MetadataImportProjectCheckpoint);
-                ct.ThrowIfCancellationRequested();
-                continue;
-            }
-
             if (!opts.AllowCreateProjects)
                 continue;
 
-            string projectRoot = ResolveImportedProjectRoot(
-                metaProject.RootPathHint,
-                config.ProjectsRoot,
-                metaProject.Name,
-                metaProject.ExternalId);
+            // A portable identity that has never been linked locally is history
+            // only. Never probe a foreign source hint or adopt a name match.
+            string label = metaProject.Name;
+            for (int suffix = 2; localProjects.Any(p => string.Equals(
+                BackupService.GetProjectBackupFolderName(p.Name), BackupService.GetProjectBackupFolderName(label),
+                StringComparison.OrdinalIgnoreCase)); suffix++)
+                label = $"{metaProject.Name} ({suffix})";
 
             var project = new Project
             {
                 ExternalId = metaProject.ExternalId,
-                Name = metaProject.Name,
-                RootPath = projectRoot,
+                Name = label,
+                RootPath = string.Empty,
                 IsImported = true,
                 Preset = metaProject.Preset,
                 CreatedUtc = metaProject.CreatedUtc,
@@ -664,6 +629,7 @@ public sealed class MetadataSyncService
             };
 
             int newId = _repo.AddProject(project);
+            localProjects.Add(project with { Id = newId });
             if (parsedSettings.HasAvatarColor)
                 TryApplyProjectColor(metaProject.ExternalId, parsedSettings.AvatarColor);
             if (parsedSettings.HasAutoBackupEnabled)
@@ -1399,15 +1365,7 @@ public sealed class MetadataSyncService
             if (string.IsNullOrWhiteSpace(project.ExternalId) || projectMap.ContainsKey(project.ExternalId))
                 continue;
 
-            Project? local = localProjects.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, project.Name, StringComparison.OrdinalIgnoreCase));
-            if (local is not null)
-            {
-                if (string.IsNullOrWhiteSpace(local.ExternalId))
-                    link++;
-                projectMap[project.ExternalId] = local.Id;
-            }
-            else if (allowCreateProjects)
+            if (allowCreateProjects)
             {
                 add++;
                 projectMap[project.ExternalId] = -1;
@@ -1654,12 +1612,12 @@ public sealed class MetadataSyncService
         string externalId,
         LegacyImportState state)
     {
-        string projectRoot = ResolveImportedProjectRoot(null, config.ProjectsRoot, projectGroup.Key, externalId);
+
         int projectId = _repo.AddProject(new Project
         {
             ExternalId = externalId,
             Name = projectGroup.Key,
-            RootPath = projectRoot,
+            RootPath = string.Empty,
             IsImported = true,
             Preset = "generic",
             CreatedUtc = projectGroup.Min(folder => folder.CreatedUtc),
@@ -2271,167 +2229,6 @@ public sealed class MetadataSyncService
 
         return path.StartsWith("\\\\", StringComparison.Ordinal) ||
                path.StartsWith("//", StringComparison.Ordinal);
-    }
-
-    private static string ResolveImportedProjectRoot(
-        string? rootPathHint,
-        string? projectsRoot,
-        string? projectName,
-        string? externalId)
-    {
-        if (IsAcceptableImportedProjectRoot(rootPathHint))
-            return Path.GetFullPath(rootPathHint!);
-
-        if (ProjectRootResolver.TryResolveExistingProjectRoot(
-                projectsRoot,
-                projectName,
-                rootPathHint,
-                out string mappedRoot))
-        {
-            return mappedRoot;
-        }
-
-        if (IsAcceptableProjectsRoot(projectsRoot))
-        {
-            string folderName = BuildImportedProjectFolderName(projectName, externalId);
-            return Path.Combine(Path.GetFullPath(projectsRoot!), folderName);
-        }
-
-        return PreserveImportedProjectRootHint(rootPathHint);
-    }
-
-    private static bool ShouldRepairImportedProjectRoot(string? existingRoot, string importedRoot)
-    {
-        if (string.IsNullOrWhiteSpace(existingRoot))
-            return true;
-
-        try
-        {
-            if (Directory.Exists(existingRoot))
-                return false;
-        }
-        catch (Exception ex)
-        {
-            RuntimeLog.WriteVerbose($"[MetadataSync] Existing project root could not be inspected: {ex.Message}");
-        }
-
-        return Directory.Exists(importedRoot);
-    }
-
-    private static string PreserveImportedProjectRootHint(string? rootPathHint)
-    {
-        if (string.IsNullOrWhiteSpace(rootPathHint))
-            return string.Empty;
-
-        string trimmed = rootPathHint.Trim();
-        if (string.IsNullOrWhiteSpace(trimmed))
-            return string.Empty;
-
-        if (IsVaultSyncTransientTempPath(trimmed))
-            return string.Empty;
-
-        // Preserve the original imported hint when we cannot safely map it
-        // to a local existing directory, so the path is never silently erased.
-        return trimmed;
-    }
-
-    private static bool IsAcceptableImportedProjectRoot(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path) || !IsRootedPath(path))
-            return false;
-
-        if (path.StartsWith("\\\\", StringComparison.Ordinal) ||
-            path.StartsWith("//", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        try
-        {
-            string fullPath = Path.GetFullPath(path);
-            if (IsVaultSyncTransientTempPath(fullPath))
-                return false;
-
-            return Directory.Exists(fullPath);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool IsAcceptableProjectsRoot(string? projectsRoot)
-    {
-        if (string.IsNullOrWhiteSpace(projectsRoot) || !IsRootedPath(projectsRoot))
-            return false;
-
-        try
-        {
-            string fullPath = Path.GetFullPath(projectsRoot);
-            return Directory.Exists(fullPath);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static string BuildImportedProjectFolderName(string? projectName, string? externalId)
-    {
-        string? source = string.IsNullOrWhiteSpace(projectName) ? externalId : projectName;
-        if (string.IsNullOrWhiteSpace(source))
-            return "ImportedProject";
-
-        var invalidChars = Path.GetInvalidFileNameChars().ToHashSet();
-        string cleaned = new string([.. source
-            .Trim()
-            .Select(ch => invalidChars.Contains(ch) ? '-' : ch)])
-            .Trim(' ', '.');
-
-        return string.IsNullOrWhiteSpace(cleaned)
-            ? "ImportedProject"
-            : cleaned;
-    }
-
-    private static bool IsVaultSyncTransientTempPath(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            return false;
-
-        try
-        {
-            var fullPath = Path.GetFullPath(path)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var tempRoot = Path.GetFullPath(Path.GetTempPath())
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-            var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal;
-
-            if (!fullPath.StartsWith(tempRoot + Path.DirectorySeparatorChar, comparison))
-                return false;
-
-            var relative = Path.GetRelativePath(tempRoot, fullPath);
-            if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
-                return false;
-
-            char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
-            var firstSegment = relative
-                .Split(separators, StringSplitOptions.RemoveEmptyEntries)
-                .FirstOrDefault(segment => !string.IsNullOrWhiteSpace(segment));
-
-            return firstSegment is not null &&
-                   (string.Equals(firstSegment, "vaultsync-meta-import", comparison) ||
-                    string.Equals(firstSegment, "vaultsync-meta-export", comparison) ||
-                    string.Equals(firstSegment, "vaultsync-archive-root", comparison) ||
-                    firstSegment.StartsWith("vaultsync-open-", comparison) ||
-                    firstSegment.StartsWith("vaultsync-restore-", comparison));
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private void TryExportMissingBackupTombstones(string rootPath, IReadOnlyCollection<string> missingExternalIds)

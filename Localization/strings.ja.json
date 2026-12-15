@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "プロジェクトの場所",
+  "Locations.Add": "場所を追加",
+  "Locations.Default": "既定",
+  "Locations.Relocate": "ソースフォルダーを変更",
+  "Locations.Hint": "場所を削除してもプロジェクト、ファイル、バックアップ履歴は保持されます。",
+  "Locations.Error": "パスを確認するか、設定を再読み込みして再試行してください。",
   "Recovery.Wizard.AdvancedFolder": "詳細設定：既知のイメージフォルダー",
   "Recovery.Wizard.RefreshImages": "イメージを更新",
   "Recovery.Wizard.ImagesHelp": "復元コピーを選択してください。選択後に内容を検証します。",

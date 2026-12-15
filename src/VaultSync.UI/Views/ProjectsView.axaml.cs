@@ -1,5 +1,8 @@
+using VaultSync.UI.Services;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Platform.Storage;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia;
 using VaultSync.UI.Infrastructure;
@@ -13,6 +16,34 @@ namespace VaultSync.UI.Views
         {
             InitializeComponent();
             AttachedToVisualTree += OnAttachedToVisualTree;
+        }
+
+        private async void OnRelocate(object? sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ProjectsViewModel vm || vm.SelectedProject is not { IsRegistered: true } item ||
+                TopLevel.GetTopLevel(this) is not Window parent || !parent.StorageProvider.CanPickFolder) return;
+            var title = LocalizationProvider.Service?.GetString("Locations.Relocate") ?? item.Name;
+            var folders = await parent.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title });
+            if (folders.Count != 1 || folders[0].TryGetLocalPath() is not { } target) return;
+            var save = new Button { Content = LocalizationProvider.Service?.GetString("Common.Save") };
+            var cancel = new Button { Content = LocalizationProvider.Service?.GetString("Common.Cancel") };
+            var dialog = new Window
+            {
+                Title = title, Width = 480, SizeToContent = SizeToContent.Height,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new StackPanel
+                {
+                    Margin = new Thickness(20), Spacing = 12, Children =
+                    {
+                        new TextBlock { Text = item.Name, FontWeight = Avalonia.Media.FontWeight.Bold },
+                        new TextBlock { Text = $"{item.Path}\n→ {target}", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                        new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { cancel, save } }
+                    }
+                }
+            };
+            save.Click += (_, _) => dialog.Close(true);
+            cancel.Click += (_, _) => dialog.Close(false);
+            if (await dialog.ShowDialog<bool>(parent)) await vm.RelocateAsync(item, target);
         }
 
         private void InitializeComponent()

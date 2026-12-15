@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Projectlocaties",
+  "Locations.Add": "Locatie toevoegen",
+  "Locations.Default": "Standaard",
+  "Locations.Relocate": "Bronmap wijzigen",
+  "Locations.Hint": "Bij het verwijderen van een locatie blijven projecten, bestanden en back-upgeschiedenis behouden.",
+  "Locations.Error": "Controleer de paden of laad de instellingen opnieuw en probeer het nog eens.",
   "Recovery.Wizard.AdvancedFolder": "Geavanceerd: bekende imagemap",
   "Recovery.Wizard.RefreshImages": "Images vernieuwen",
   "Recovery.Wizard.ImagesHelp": "Selecteer een herstelkopie. De inhoud wordt na selectie geverifieerd.",

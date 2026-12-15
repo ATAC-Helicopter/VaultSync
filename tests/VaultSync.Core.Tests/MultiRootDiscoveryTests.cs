@@ -112,7 +112,7 @@ public sealed class MultiRootDiscoveryTests
     }
 
     [Fact]
-    public async Task LegacyActionsOnlySeeDefaultRoot()
+    public async Task DiscoveryIncludesEnabledNonDefaultRoots()
     {
         using var temp = new TempDirectory();
         var primary = Root(Path.Combine(temp.Path, "a")) with { IsDefault = true };
@@ -120,7 +120,7 @@ public sealed class MultiRootDiscoveryTests
         Directory.CreateDirectory(Path.Combine(primary.Path, "app"));
         Directory.CreateDirectory(Path.Combine(other.Path, "app"));
         var result = await new ProjectDiscoveryService().DiscoverAsync(new AppConfig { ProjectRoots = [other, primary] });
-        Assert.Equal(primary.Id, Assert.Single(result).RootId);
+        Assert.Equal(new[] { other.Id, primary.Id }, result.Select(item => item.RootId));
     }
 
     [Fact]

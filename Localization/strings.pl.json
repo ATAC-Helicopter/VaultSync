@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Lokalizacje projektów",
+  "Locations.Add": "Dodaj lokalizację",
+  "Locations.Default": "Domyślna",
+  "Locations.Relocate": "Zmień folder źródłowy",
+  "Locations.Hint": "Usunięcie lokalizacji zachowuje projekty, pliki i historię kopii zapasowych.",
+  "Locations.Error": "Sprawdź ścieżki lub wczytaj ustawienia i spróbuj ponownie.",
   "Recovery.Wizard.AdvancedFolder": "Zaawansowane: znany folder obrazu",
   "Recovery.Wizard.RefreshImages": "Odśwież obrazy",
   "Recovery.Wizard.ImagesHelp": "Wybierz kopię odzyskiwania. Jej zawartość zostanie zweryfikowana po wybraniu.",

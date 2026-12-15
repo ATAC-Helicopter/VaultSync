@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Locais dos projetos",
+  "Locations.Add": "Adicionar local",
+  "Locations.Default": "Padrão",
+  "Locations.Relocate": "Alterar pasta de origem",
+  "Locations.Hint": "Remover um local preserva os projetos, arquivos e histórico de backups.",
+  "Locations.Error": "Verifique os caminhos ou recarregue as configurações e tente novamente.",
   "Recovery.Wizard.AdvancedFolder": "Avançado: pasta de imagem conhecida",
   "Recovery.Wizard.RefreshImages": "Atualizar imagens",
   "Recovery.Wizard.ImagesHelp": "Selecione uma cópia de recuperação. O conteúdo será verificado após a seleção.",

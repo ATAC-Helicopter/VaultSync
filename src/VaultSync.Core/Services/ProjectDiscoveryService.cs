@@ -19,6 +19,8 @@ namespace VaultSync.Core.Services
         DateTime? LastSnapshotTime,
         long? LastSnapshotSizeBytes)
     {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public int RegisteredId { get; init; }
         public string? RootId { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
         public DirectoryIdentity? Identity { get; init; }
@@ -58,12 +60,8 @@ namespace VaultSync.Core.Services
         public async Task<IReadOnlyList<DiscoveredProject>> DiscoverAsync(
             AppConfig config, CancellationToken cancellationToken = default)
         {
-            // Legacy consumers still key project actions by name. Limit them to
-            // the default until registration and relocation use verified IDs.
-            if (config.ProjectRoots is not null)
-                config = new AppConfig { ProjectRoots = config.GetProjectRoots().Where(r => r.IsDefault).ToList() };
             var result = await ScanAsync(config, cancellationToken).ConfigureAwait(false);
-            return result.Roots.All(r => r.State == RootScanState.Available) ? result.Projects : [];
+            return result.Projects;
         }
 
         public async Task<DiscoveryResult> ScanAsync(AppConfig config, CancellationToken cancellationToken = default)

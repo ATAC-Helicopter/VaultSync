@@ -1005,6 +1005,7 @@ public sealed class BackupService(
             throw new InvalidOperationException("Ambiguous backup folder ownership.");
         string projectBackupRoot = ResolveBackupWritePath(backupRoot, projectSlug);
         Directory.CreateDirectory(projectBackupRoot);
+        EnsureFolderOwner(project, projectBackupRoot);
 
         // Optional low-disk protection: check free space on the backup target volume
         if (minimumFreeSpacePercent is > 0)
@@ -1269,11 +1270,12 @@ public sealed class BackupService(
                     BackupSafetyService.EnsureSafeBackupRoot(project, preferredFinalBackupRoot);
                     string destProjectRoot = ResolveBackupWritePath(preferredFinalBackupRoot, projectSlug);
                     Directory.CreateDirectory(destProjectRoot);
+                    EnsureFolderOwner(project, destProjectRoot);
 
                     string destFolder = ResolveBackupWritePath(
                         preferredFinalBackupRoot, Path.Combine(projectSlug, Path.GetFileName(backupFolder)));
                     if (Directory.Exists(destFolder))
-                        Directory.Delete(destFolder, recursive: true);
+                        throw new IOException("Backup destination already exists.");
 
                     Directory.Move(backupFolder, destFolder);
                     backupRootUsed = preferredFinalBackupRoot;
@@ -1313,6 +1315,7 @@ public sealed class BackupService(
 
         try
         {
+            _repo.VerifySource(project);
             EnsureBackupDataReadyForCommit(backupFolderUsed, useArchiveMode, backupIsEncrypted);
         }
         catch
@@ -1323,7 +1326,6 @@ public sealed class BackupService(
             throw;
         }
 
-        _repo.VerifySource(project);
         // Store relative path so if backupRoot moves, paths are still valid.
         string relativePath = Path.GetRelativePath(backupRootUsed, backupFolderUsed);
         string backupType = isAuto ? "auto" : "manual";
@@ -3061,6 +3063,33 @@ public sealed class BackupService(
         if (!BackupSafetyService.TryResolvePathForWriteUnderRoot(root, relativePath, out string path))
             throw new InvalidDataException($"Snapshot path '{relativePath}' escapes the backup destination.");
         return path;
+    }
+
+    internal void EnsureFolderOwner(Project project, string folder)
+    {
+        string owner = _repo.GetProjectById(project.Id)?.ExternalId ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(owner)) throw new InvalidOperationException("Missing project identity.");
+        string marker = ResolveBackupWritePath(folder, ".vaultsync-owner");
+        if (!File.Exists(marker))
+        {
+            // Existing storage needs a matching entry in this installation's
+            // backup history. Never claim an unknown nonempty folder by slug.
+            if (Directory.EnumerateFileSystemEntries(folder).Any() &&
+                !_repo.GetBackupsForProject(project.Id).Any(b =>
+                    !string.IsNullOrWhiteSpace(b.DestinationPath) &&
+                    Path.IsPathFullyQualified(b.DestinationPath) &&
+                    string.Equals(Path.GetDirectoryName(Path.GetFullPath(b.Path, b.DestinationPath)),
+                        Path.GetFullPath(folder), StringComparison.Ordinal)))
+                throw new InvalidOperationException("Cannot verify ownership of existing backup storage.");
+            try
+            {
+                using var output = new StreamWriter(new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None));
+                output.Write(owner);
+            }
+            catch (IOException) when (File.Exists(marker)) { }
+        }
+        if (new FileInfo(marker).Length > 4096 || File.ReadAllText(marker) != owner)
+            throw new InvalidOperationException("Backup folder belongs to a different project.");
     }
 
     private static string Slugify(string name)
