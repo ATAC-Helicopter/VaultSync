@@ -29,7 +29,12 @@ internal sealed record LinuxProjectMount(string Device, string Root, string Poin
     internal static LinuxProjectMount For(string path, LinuxProjectMount[] mounts) =>
         mounts.FirstOrDefault(m => Contains(m.Point, path)) ?? throw new IOException("Missing mount information.");
 
-    private string Map(string path) => Path.GetFullPath(Path.Combine(Root, Path.GetRelativePath(Point, path)));
+    private string Map(string path)
+    {
+        // mountinfo always uses POSIX separators, including in cross-platform tests.
+        string suffix = path[Point.Length..].TrimStart('/');
+        return suffix.Length == 0 ? Root : Root.TrimEnd('/') + "/" + suffix;
+    }
 
     internal static bool Overlaps(string source, string destination, LinuxProjectMount[] mounts)
     {

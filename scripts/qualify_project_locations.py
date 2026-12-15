@@ -8,7 +8,7 @@ import sqlite3
 import subprocess
 import tempfile
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 
 DLL = Path("src/VaultSync.CLI/bin/Release/net10.0/VaultSync.CLI.dll").resolve()
 SYSTEM = platform.system()
@@ -46,9 +46,8 @@ def volume(base):
             finally:
                 run("sudo", "-n", "umount", alias)
         finally:
-            if os.path.ismount(media) or media.resolve() != backing.resolve():
-                if any(line.split()[4] == str(media) for line in Path("/proc/self/mountinfo").read_text().splitlines()):
-                    detach()
+            if any(line.split()[4] == str(media) for line in Path("/proc/self/mountinfo").read_text().splitlines()):
+                detach()
     elif SYSTEM == "Windows":
         name = "VaultSync" + uuid.uuid4().hex
         unc = Path(rf"\\localhost\{name}")
@@ -75,6 +74,7 @@ def volume(base):
         run("hdiutil", "create", "-size", "128m", "-fs", "APFS", "-volname", "VaultSyncFixture", image)
 
         def attach():
+            media.mkdir(exist_ok=True)
             run("hdiutil", "attach", "-nobrowse", "-mountpoint", media, image)
 
         def detach():
@@ -103,21 +103,23 @@ def qualify(base):
         return result.stdout
 
     def hashes():
-        with sqlite3.connect(db) as connection:
+        with closing(sqlite3.connect(db)) as connection:
             return connection.execute("SELECT lower(hash_sha256) FROM files ORDER BY id").fetchall()
 
     with volume(base) as (media, alias, detach, attach):
-        source = media / "Game"
-        source.mkdir()
+        source = media / "Projects" / "Game"
+        source.mkdir(parents=True)
         payload = b"VaultSync disposable project locations fixture v1\n"
         (source / "source.txt").write_bytes(payload)
         digest = hashlib.sha256(payload).hexdigest()
-        cli("roots", "add", media, "--name", "Primary")
+        cli("roots", "add", media / "Projects", "--name", "Primary")
         # A Windows junction is a local alias. SMB IDs need not equal local IDs.
         if SYSTEM == "Windows":
-            cli("roots", "add", base / "media", "--name", "Local")
-        cli("roots", "add", alias, "--name", "Alias")
+            cli("roots", "add", base / "media" / "Projects", "--name", "Local")
+        cli("roots", "add", alias / "Projects", "--name", "Alias")
         found = json.loads(cli("projects", "discover", "--json"))
+        if not found or any(entry["Name"] != "Game" for entry in found):
+            raise RuntimeError("Unexpected discovery results")
         if len(found) not in ([1, 2] if SYSTEM == "Windows" else [1]):
             raise RuntimeError("Alias count mismatch")
         cli("add-project", "Game", source)
@@ -125,6 +127,9 @@ def qualify(base):
         if hashes() != [(digest,)]:
             raise RuntimeError("Snapshot hash mismatch")
         print(SYSTEM, "source verified", digest, flush=True)
+        subprocess.run(["dotnet", "test", "tests/VaultSync.Core.Tests", "-c", "Release", "-m:1",
+                        "--filter", "FullyQualifiedName~ProjectLocationRecoveryTests"],
+                       check=True, timeout=600, env={**os.environ, "VAULTSYNC_LOCATION_FIXTURE": str(source)})
         detach()
         cli("snapshot", "Game", "--quiet", reject=True)
         if hashes() != [(digest,)]:
@@ -133,7 +138,7 @@ def qualify(base):
         if (source / "source.txt").read_bytes() != payload:
             raise RuntimeError("Unexpected volume content")
         cli("snapshot", "Game", "--quiet")
-        source.rename(media / "Original")
+        source.rename(source.parent / "Original")
         source.mkdir()
         cli("snapshot", "Game", "--quiet", reject=True)
         if hashes() != [(digest,), (digest,)]:

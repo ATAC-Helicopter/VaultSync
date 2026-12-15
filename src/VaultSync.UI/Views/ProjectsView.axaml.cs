@@ -36,7 +36,8 @@ namespace VaultSync.UI.Views
                     Margin = new Thickness(20), Spacing = 12, Children =
                     {
                         new TextBlock { Text = item.Name, FontWeight = Avalonia.Media.FontWeight.Bold },
-                        new TextBlock { Text = $"{item.Path}\n→ {target}", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                        new TextBlock { Text = item.Path, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                        new TextBlock { Text = target, TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontWeight = Avalonia.Media.FontWeight.SemiBold },
                         new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { cancel, save } }
                     }
                 }
