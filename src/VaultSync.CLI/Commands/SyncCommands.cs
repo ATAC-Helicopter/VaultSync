@@ -35,6 +35,7 @@ namespace VaultSync.CLI.Commands
             var proj = repo.GetProjectByName(s.Name) ?? throw new InvalidOperationException($"Project '{s.Name}' not found.");
             var dest = ConfigHelper.ExpandUserPath(s.Destination);
 
+            using var source = repo.AcquireSource(proj);
             var svc = new SyncService();
 
             if (!s.Quiet)

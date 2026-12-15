@@ -326,6 +326,7 @@ namespace VaultSync.CLI.Commands
             CancellationToken token)
         {
             string dest = ConfigHelper.ExpandUserPath(settings.Destination!);
+            using var source = repo.AcquireSource(plan.Project);
             var syncSvc = new SyncService();
             int code = await syncSvc.SyncAsync(plan.Project, dest, settings.DryRun, token);
             if (code != 0)

@@ -38,6 +38,7 @@ namespace VaultSync.CLI.Commands
             if (repo.GetProjectByName(s.Name) is not null)
                 throw new InvalidOperationException($"Project '{s.Name}' already exists");
 
+            SourceAvailabilityService.ValidateTarget(repo, ConfigHelper.Load(), 0, fullPath);
             int id = repo.AddProject(new Project { Name = s.Name, RootPath = fullPath, Preset = s.Preset });
 
             if (!s.Quiet)
@@ -114,8 +115,9 @@ namespace VaultSync.CLI.Commands
             string full = Path.GetFullPath(ConfigHelper.ExpandUserPath(s.NewPath));
             if (!Directory.Exists(full)) throw new DirectoryNotFoundException(full);
 
-            if (!repo.UpdateProjectPath(s.Name, full, out string? oldPath))
-                throw new InvalidOperationException($"Project '{s.Name}' not found");
+            var project = repo.GetProjectByName(s.Name) ?? throw new InvalidOperationException("Unknown project.");
+            string oldPath = project.RootPath;
+            SourceAvailabilityService.Relocate(repo, ConfigHelper.Load(), project, full);
 
             if (!s.Quiet)
                 AnsiConsole.MarkupLine($"[green]Updated[/] [bold]{Markup.Escape(s.Name)}[/] path: {Markup.Escape(oldPath ?? "?")} -> {Markup.Escape(full)}");
@@ -143,7 +145,7 @@ namespace VaultSync.CLI.Commands
             {
                 Console.WriteLine(JsonSerializer.Serialize(rows.Select(r => new
                 {
-                    r.Name, r.RootPath, r.Preset, CreatedUtc = r.CreatedUtc.ToString("u")
+                    r.Id, r.ExternalId, r.Name, r.RootPath, r.Preset, CreatedUtc = r.CreatedUtc.ToString("u")
                 }), CommandJsonOptions.Indented));
                 return Task.FromResult(0);
             }
@@ -162,6 +164,7 @@ namespace VaultSync.CLI.Commands
 
     sealed class DiscoverProjectsSettings : CommandSettings
     {
+        [CommandOption("--root-id")] public string? RootId { get; init; }
         [CommandOption("--root")] public string? OverrideRoot { get; init; }
         [CommandOption("--json")] public bool Json { get; init; } = false;
     }
@@ -172,24 +175,38 @@ namespace VaultSync.CLI.Commands
         {
             AppConfig config = ConfigHelper.Load();
 
+            if (s.RootId is not null)
+            {
+                if (s.OverrideRoot is not null) throw new ArgumentException("Choose either --root or --root-id.");
+                var selected = config.GetProjectRoots().SingleOrDefault(r => r.Id == s.RootId && r.Enabled)
+                    ?? throw new ArgumentException("Unknown or disabled root ID.");
+                config = new AppConfig { ProjectRoots = [selected] };
+            }
             if (!string.IsNullOrWhiteSpace(s.OverrideRoot))
             {
                 config = new AppConfig { ProjectsRoot = s.OverrideRoot };
             }
 
             var discovery = new ProjectDiscoveryService();
-            IReadOnlyList<DiscoveredProject> projects = await discovery.DiscoverAsync(config, cancellationToken);
+            var scan = await discovery.ScanAsync(config, cancellationToken);
+            var projects = scan.Projects;
+            int exit = 0;
+            foreach (var root in scan.Roots.Where(r => r.State != RootScanState.Available))
+            {
+                Console.Error.WriteLine($"{root.RootId}: {root.State} {root.Error}");
+                exit = 2;
+            }
 
             if (s.Json)
             {
                 Console.WriteLine(JsonSerializer.Serialize(projects, CommandJsonOptions.Indented));
-                return 0;
+                return exit;
             }
 
             if (projects.Count == 0)
             {
                 AnsiConsole.MarkupLine("[yellow]No projects found.[/] Check your Projects Root in settings or use --root to override.");
-                return 0;
+                return exit;
             }
 
             Table table = new Table().Border(TableBorder.Rounded);
@@ -204,11 +221,11 @@ namespace VaultSync.CLI.Commands
                 string size = p.LastSnapshotSizeBytes.HasValue
                     ? ByteSizeFormat.FormatBytes(p.LastSnapshotSizeBytes.Value, "0.#")
                     : "-";
-                table.AddRow(p.Name, p.Path, lastSnapshot, size);
+                table.AddRow(Markup.Escape(p.Name), Markup.Escape(p.Path), lastSnapshot, size);
             }
 
             AnsiConsole.Write(table);
-            return 0;
+            return exit;
         }
     }
 }

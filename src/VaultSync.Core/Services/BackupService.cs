@@ -992,7 +992,17 @@ public sealed class BackupService(
         }
 
         // Project-specific backup root: <backupRoot>/project-slug/
+        using var sourceLease = _repo.AcquireSource(project);
+        if (_repo.RequiresRehash(project.Id))
+        {
+            reuseSnapshotId = null;
+            skipIfNoChanges = false;
+            useIncrementalBackups = false;
+        }
         string projectSlug = Slugify(project.Name);
+        if (_repo.GetAllProjects().Any(p => p.Id != project.Id &&
+            string.Equals(Slugify(p.Name), projectSlug, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Ambiguous backup folder ownership.");
         string projectBackupRoot = ResolveBackupWritePath(backupRoot, projectSlug);
         Directory.CreateDirectory(projectBackupRoot);
 
@@ -1063,7 +1073,7 @@ public sealed class BackupService(
             {
                 // No file changes: remove the empty backup folder and snapshot, then skip.
                 DeletePartialBackup(backupFolderUsed);
-                _repo.DeleteSnapshotsById(project.Name, [snapshotId]);
+                _repo.DeleteSnapshotsById(project.Id, [snapshotId]);
                 progressCallback?.Invoke(100, string.Empty, "No changes detected; backup skipped.");
                 return new BackupRunResult(0, true, false);
             }
@@ -1313,6 +1323,7 @@ public sealed class BackupService(
             throw;
         }
 
+        _repo.VerifySource(project);
         // Store relative path so if backupRoot moves, paths are still valid.
         string relativePath = Path.GetRelativePath(backupRootUsed, backupFolderUsed);
         string backupType = isAuto ? "auto" : "manual";

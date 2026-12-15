@@ -8,6 +8,7 @@ using System.Linq;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using VaultSync.Core.Models;
+using VaultSync.Core.Services;
 
 namespace VaultSync.Core.Repositories
 {
@@ -45,7 +46,7 @@ namespace VaultSync.Core.Repositories
         public string? CryptoDescriptorJson { get; init; }
     }
 
-    public class SqliteRepository(string dbPath, bool readOnly)
+    public partial class SqliteRepository(string dbPath, bool readOnly)
     {
         public SqliteRepository(string dbPath) : this(dbPath, readOnly: false)
         {
@@ -161,6 +162,12 @@ namespace VaultSync.Core.Repositories
             if (string.IsNullOrWhiteSpace(projectName))
                 throw new ArgumentException("Project name is required", nameof(projectName));
 
+            var project = GetProjectByName(projectName) ?? throw new InvalidOperationException($"Project '{projectName}' not found");
+            return DeleteSnapshotsById(project.Id, snapshotIds);
+        }
+
+        public (int Snapshots, int Files) DeleteSnapshotsById(int pid, IEnumerable<int> snapshotIds)
+        {
             ArgumentNullException.ThrowIfNull(snapshotIds);
 
             int[] ids = [.. snapshotIds.Distinct()];
@@ -169,12 +176,6 @@ namespace VaultSync.Core.Repositories
 
             using SqliteConnection conn = Open();
             using SqliteTransaction tx = conn.BeginTransaction();
-
-            int pid = conn.ExecuteScalar<int?>(
-                "SELECT id FROM projects WHERE name = @name;",
-                new { name = projectName },
-                tx)
-                ?? throw new InvalidOperationException($"Project '{projectName}' not found");
 
             int[] validIds = [.. conn.Query<int>(
                 """
@@ -241,6 +242,12 @@ namespace VaultSync.Core.Repositories
           preset TEXT NOT NULL,
           created_utc TEXT NOT NULL,
           FOREIGN KEY(group_id) REFERENCES project_groups(id) ON DELETE SET NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS project_sources(
+          project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+          identity TEXT NOT NULL,
+          rehash INTEGER NOT NULL DEFAULT 0
         );
 
         -- Snapshots (cascade to files when a snapshot is deleted; cascade to snapshots when project is deleted)
@@ -568,7 +575,11 @@ DELETE FROM sqlite_sequence;";
             string externalId = string.IsNullOrWhiteSpace(p.ExternalId)
                 ? NewExternalId()
                 : p.ExternalId;
-            return c.ExecuteScalar<int>(
+            string? identity = null;
+            if (!p.IsImported && SourceAvailabilityService.Inspect(p.RootPath, null, out var observed) == SourceState.Available)
+                identity = observed;
+            using var tx = c.BeginTransaction();
+            int id = c.ExecuteScalar<int>(
                 """
                 INSERT INTO projects(external_id, is_imported, needs_restore, preferred_destination_id, encryption_policy, encryption_key_ref, restore_mode, verification_policy, tags, group_id, name, root_path, preset, created_utc)
                 VALUES(@ExternalId, @IsImported, @NeedsRestore, @PreferredDestinationId, @EncryptionPolicy, @EncryptionKeyRef, @RestoreMode, @VerificationPolicy, @Tags, @GroupId, @Name, @RootPath, @Preset, @CreatedUtc);
@@ -590,7 +601,11 @@ DELETE FROM sqlite_sequence;";
                     p.RootPath,
                     p.Preset,
                     CreatedUtc = p.CreatedUtc.ToString("u", CultureInfo.InvariantCulture)
-                });
+                }, tx);
+            if (identity is not null)
+                c.Execute("INSERT INTO project_sources(project_id, identity) VALUES (@id,@identity)", new { id, identity }, tx);
+            tx.Commit();
+            return id;
         }
 
         public void UpdateProjectNeedsRestore(int projectId, bool needsRestore)
@@ -1402,7 +1417,10 @@ DELETE FROM sqlite_sequence;";
             return [.. rows];
         }
 
-        public IEnumerable<Snapshot> GetSnapshotsForProject(string projectName)
+        public IEnumerable<Snapshot> GetSnapshotsForProject(string projectName) =>
+            GetSnapshotsForProject(GetProjectByName(projectName)?.Id ?? -1);
+
+        public IEnumerable<Snapshot> GetSnapshotsForProject(int projectId)
         {
             using SqliteConnection c = Open();
             return c.Query<Snapshot>(
@@ -1420,10 +1438,10 @@ DELETE FROM sqlite_sequence;";
                   diff_net_bytes as DiffNetBytes,
                   diff_top_paths_json as DiffTopPathsJson
                 FROM snapshots
-                WHERE project_id = (SELECT id FROM projects WHERE name=@name)
+                WHERE project_id = @projectId
                 ORDER BY created_utc DESC, id DESC
                 """,
-                new { name = projectName });
+                new { projectId });
         }
 
         /// <summary>
