@@ -49,3 +49,17 @@ Backup folders retain their slug and artifacts. A new `.vaultsync-owner` file re
 ## Qualification
 
 The feature branch is for integration testing. A successful local test run does not qualify removable media, SMB, Windows junctions, real Linux bind mounts or mid-transfer disconnects across all engines. The watcher checks periodically and catches up on rebind. Preflight and final checks cannot roll back changes made by an external mirror process during a disconnect.
+
+### Native storage evidence, 15 December 2026
+
+[Hosted qualification run 49534263053](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/49534263053) tested commit `69818e30fc34205331c49e94761f722cf18a7721`. Each runner passed both mounted-source recovery tests and 102 focused regression tests with zero skips.
+
+| Runner | Fixture | Verified |
+| --- | --- | --- |
+| Windows | Temporary local SMB share over UNC and a local NTFS junction | Share removal and recreation, identity replacement, archive and folder recovery |
+| Linux | Two live bind mounts on one backing directory | Alias discovery, unmount and remount, identity replacement, archive and folder recovery |
+| macOS | Detachable APFS disk image and a directory symlink | Alias discovery, detach and reattach, identity replacement, archive and folder recovery |
+
+The CLI recorded the SHA-256 digest `13d7a0b1cc2eab573772a5ceac70188da3e0cb8f4e2db4ab43ca1ba288c3b19f`. Both restores matched the fixture. The offline and replacement attempts left snapshot file history unchanged. Windows permits different local and SMB identifiers for the same folder.
+
+The network fixture uses the Windows loopback server. Physical USB removal, a remote NAS outage during an active transfer and power loss were not exercised. For a hardware follow-up, use an explicitly designated disposable volume, a private config and database, and a separate temporary destination. Record the initial digest and project ID, eject between operations, check that no new recovery point or retention runs, reconnect, restore to a fresh folder and compare SHA-256. Keep unplanned disconnect fault injection confined to disposable lab equipment.

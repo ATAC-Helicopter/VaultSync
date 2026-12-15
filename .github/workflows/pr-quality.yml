@@ -7,6 +7,11 @@ on:
     # Release branches run these gates through their required PR.
     branches: [ "Dev", "Stable" ]
   workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Optional full base commit for the change comparison
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,8 +36,13 @@ jobs:
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+        with:
+          fetch-depth: 2
+
       - name: Detect changed areas
         id: detect
+        env:
+          MANUAL_BASE: ${{ inputs.base_sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -47,7 +57,11 @@ jobs:
               base="$(git rev-parse "$head^")"
             fi
           else
-            base="$(git rev-parse HEAD^)"
+            base="${MANUAL_BASE:-$(git rev-parse HEAD^)}"
+            if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Provide a full base commit SHA."
+              exit 1
+            fi
             head="$(git rev-parse HEAD)"
           fi
 
