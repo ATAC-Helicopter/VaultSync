@@ -155,6 +155,7 @@ public sealed class MetadataSyncService
     private sealed class LegacyImportState
     {
         public required Dictionary<string, Project> ProjectsByName { get; init; }
+        public required HashSet<string> ReservedSlugs { get; init; }
         public required IReadOnlyDictionary<string, int> SnapshotExternalMap { get; init; }
         public required IReadOnlyDictionary<string, int> BackupExternalMap { get; init; }
         public required Dictionary<string, Backup> ExistingBackupByPath { get; init; }
@@ -821,7 +822,7 @@ public sealed class MetadataSyncService
                 if (project == null)
                     continue;
 
-                (int snapshots, _) = _repo.DeleteSnapshotsById(project.Name, [snapshot.Id]);
+                (int snapshots, _) = _repo.DeleteSnapshotsById(project.Id, [snapshot.Id]);
                 if (snapshots > 0)
                     removedSnapshotExternalIds.Add(missingExternalId);
             }
@@ -835,7 +836,11 @@ public sealed class MetadataSyncService
         MetadataSyncResult filesystemResult;
         using (RuntimeTiming.Measure("Metadata import legacy folder scan"))
         {
-            filesystemResult = ImportBackupFoldersFromDestination(rootPath, opts, config, ct);
+            var represented = metaProjects.Where(p => !string.IsNullOrEmpty(p.ExternalId) && projectMap.ContainsKey(p.ExternalId))
+                .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => projectMap[group.Single().ExternalId], StringComparer.OrdinalIgnoreCase);
+            filesystemResult = ImportBackupFoldersFromDestination(rootPath, opts, config, ct, represented);
         }
         importedProjects += filesystemResult.ImportedProjects;
         importedSnapshots += filesystemResult.ImportedSnapshots;
@@ -1256,7 +1261,6 @@ public sealed class MetadataSyncService
         }
 
         var projectMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var localProjects = _repo.GetAllProjects().ToList();
         IReadOnlyDictionary<string, int> projectExternalMap = _repo.GetProjectExternalIdMap();
         foreach (KeyValuePair<string, int> pair in projectExternalMap)
         {
@@ -1284,7 +1288,6 @@ public sealed class MetadataSyncService
         PreviewProjectCounts projectCounts = CountPreviewProjects(
             metaProjects,
             projectMap,
-            localProjects,
             opts.AllowCreateProjects);
 
         IReadOnlyDictionary<string, int> snapshotExternalMap = _repo.GetSnapshotExternalIdMap();
@@ -1355,7 +1358,6 @@ public sealed class MetadataSyncService
     private static PreviewProjectCounts CountPreviewProjects(
         IEnumerable<MetaProject> projects,
         Dictionary<string, int> projectMap,
-        IReadOnlyCollection<Project> localProjects,
         bool allowCreateProjects)
     {
         int add = 0;
@@ -1490,7 +1492,7 @@ public sealed class MetadataSyncService
         string rootPath,
         MetadataSyncOptions opts,
         AppConfig config,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyDictionary<string, int>? represented = null)
     {
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(rootPath) || !Directory.Exists(rootPath))
@@ -1504,14 +1506,22 @@ public sealed class MetadataSyncService
             return new MetadataSyncResult(MetadataSyncStatus.Success, 0, 0, 0, 0, string.Empty);
         }
 
-        var projectsByName = _repo
-            .GetAllProjects()
-            .ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+        var registered = _repo.GetAllProjects().ToList();
+        var projectsByName = new Dictionary<string, Project>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in discovered.Select(f => f.ProjectName).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            string stableId = BuildStableExternalId("legacy-project", rootPath, name);
+            var project = registered.FirstOrDefault(p => p.ExternalId == stableId);
+            if (represented is not null && represented.TryGetValue(name, out int id))
+                project = registered.FirstOrDefault(p => p.Id == id);
+            if (project is not null) projectsByName[name] = project;
+        }
         IReadOnlyDictionary<string, int> snapshotExternalMap = _repo.GetSnapshotExternalIdMap();
         IReadOnlyDictionary<string, int> backupExternalMap = _repo.GetBackupExternalIdMap();
         var existingBackupByPath = _repo
             .GetAllProjects()
             .SelectMany(project => _repo.GetBackupsForProject(project.Id))
+            .Where(backup => SameStore(backup.DestinationPath, rootPath))
             .Select(backup => new
             {
                 Backup = backup,
@@ -1524,6 +1534,8 @@ public sealed class MetadataSyncService
         var state = new LegacyImportState
         {
             ProjectsByName = projectsByName,
+            ReservedSlugs = registered.Select(p => BackupService.GetProjectBackupFolderName(p.Name))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
             SnapshotExternalMap = snapshotExternalMap,
             BackupExternalMap = backupExternalMap,
             ExistingBackupByPath = existingBackupByPath
@@ -1582,6 +1594,12 @@ public sealed class MetadataSyncService
         backup.IsImported &&
         backup.TotalBytes <= 0;
 
+    private static bool SameStore(string destination, string root) =>
+        !string.IsNullOrWhiteSpace(destination) && Path.IsPathFullyQualified(destination) &&
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
     private Project? ResolveLegacyProject(
         IGrouping<string, LegacyBackupFolder> projectGroup,
         string rootPath,
@@ -1613,10 +1631,13 @@ public sealed class MetadataSyncService
         LegacyImportState state)
     {
 
+        string label = projectGroup.Key;
+        for (int suffix = 2; !state.ReservedSlugs.Add(BackupService.GetProjectBackupFolderName(label)); suffix++)
+            label = $"{projectGroup.Key} ({suffix})";
         int projectId = _repo.AddProject(new Project
         {
             ExternalId = externalId,
-            Name = projectGroup.Key,
+            Name = label,
             RootPath = string.Empty,
             IsImported = true,
             Preset = "generic",
@@ -1746,9 +1767,9 @@ public sealed class MetadataSyncService
             return new MetadataSyncPreview(MetadataSyncStatus.Success, rootPath, databasePath, 0, 0, 0, 0, 0, string.Empty);
         }
 
-        var projectsByName = _repo
-            .GetAllProjects()
-            .Select(p => p.Name)
+        var externalIds = _repo.GetProjectExternalIdMap();
+        var projectsByName = discovered.Select(folder => folder.ProjectName)
+            .Where(name => externalIds.ContainsKey(BuildStableExternalId("legacy-project", rootPath, name)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (representedProjectNames is not null)
             projectsByName.UnionWith(representedProjectNames);
@@ -1757,6 +1778,7 @@ public sealed class MetadataSyncService
         var existingBackupPaths = _repo
             .GetAllProjects()
             .SelectMany(project => _repo.GetBackupsForProject(project.Id))
+            .Where(backup => SameStore(backup.DestinationPath, rootPath))
             .Select(backup => NormalizeStablePath(NormalizeBackupPathRel(backup.Path)))
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);

@@ -2051,7 +2051,7 @@ public partial class ProjectsViewModel : ViewModelBase
         };
 
         SourceAvailabilityService.ValidateTarget(repo, _configStore.GetSnapshot(), 0, project.RootPath);
-        selectedProject.ProjectId = repo.AddProject(project);
+        selectedProject.ProjectId = repo.RegisterProject(project);
         selectedProject.ExternalId = repo.GetProjectById(selectedProject.ProjectId)!.ExternalId;
         UnhideProjectPathInConfig(project.RootPath);
         ShowNotification(Lf("Projects.Notification.Registered", "Project '{0}' registered. Next click will create a snapshot.", project.Name), NotificationSeverity.Info);

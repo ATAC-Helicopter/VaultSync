@@ -1,6 +1,34 @@
-# Project locations — development preview
+# Project locations
 
-The Core API supports read-only scans of multiple project locations. Existing project actions still use only the enabled default location. Do not enable multi-location registration or unattended relocation until project identity, storage ownership and source mount validation are enforced across all write paths.
+In **Settings → General**, use **Add location** to select one or more folders. Each location contains project folders one level below it. Edit names or paths, move rows up, toggle discovery, or choose an optional default. **Refresh** checks enabled locations. **Save** commits the list. **Cancel** reloads the last saved revision.
+
+In **Projects**, refresh and search by location name or path. The first path in discovery order wins for aliases. A registered project keeps its original path. Same-name candidates receive distinct suggested labels such as `Game` and `Game (2)`. Use `add-project` for a custom label. Disabling or removing a location only changes discovery. Registered projects, their schedules, files and history remain in place.
+
+## Changing a source
+
+Select a registered project and choose **Change source folder**. Check the old and new paths before saving. This changes the registration in place and requests a fresh scan and rehash. It does not copy files. An active source lease blocks relocation. Imported history without a trusted local mapping stays unlinked. Choose its source explicitly or restore to a sandbox. If a volume was replaced, check its contents before confirming its location again.
+
+## CLI
+
+```sh
+vaultsync roots add /mnt/programmi/Dev --name SATA
+vaultsync roots add /mnt/games/Development --name NVMe
+vaultsync roots list --json
+vaultsync roots check
+vaultsync projects discover --json
+vaultsync projects discover --root-id "$ROOT_ID"
+vaultsync projects discover --root /tmp/test-projects
+vaultsync roots update "$ROOT_ID" --name Games --path /mnt/games/Development --order 0
+vaultsync roots set-default "$ROOT_ID"
+vaultsync roots disable "$ROOT_ID"
+vaultsync roots enable "$ROOT_ID"
+vaultsync roots remove "$ROOT_ID"
+vaultsync list-projects --json
+vaultsync projects relocate --project-id 12 --path /mnt/games/Development/Game
+vaultsync projects relocate --project-id 12 --path /mnt/games/Development/Game --yes
+```
+
+Use IDs from the list commands. Order starts at zero. The first relocation command previews the change. The second applies it. A temporary `--root` leaves settings unchanged. Discovery returns available candidates and reports incomplete roots on stderr with exit code 2.
 
 ## Configuration and downgrade
 
@@ -14,4 +42,10 @@ Older versions may discard the collection and interpret an empty legacy path as 
 
 `ProjectDiscoveryService.ScanAsync` reports individual root failures. Four worker slots are shared across scans. The ten-second deadline includes queue time. A blocked native enumeration retains its slot until it returns. A timeout or partial scan cannot establish that files were removed.
 
-Directory identities are observations for alias detection within a scan. If identity is unavailable, distinct paths remain separate. The backup overlap check supplements path and link checks with physical ancestor comparisons. It cannot prove mount continuity, detect every nested bind mount, or validate remote file IDs. Platform-specific integration and recovery qualification remain open.
+A project registration records a local source fingerprint in the database. Directory IDs are observations of the filesystem. The project keeps its own SQLite ID and portable ExternalId. Linux also checks mount topology. An unexpected fingerprint blocks source operations until the original source returns or the user explicitly confirms a relocation. Device numbering and remote file IDs can change after reboot or reconnect. Older registrations without a stored fingerprint have limited evidence on first use.
+
+Backup folders retain their slug and artifacts. A new `.vaultsync-owner` file records the portable project ID. Unmarked nonempty folders require matching local history before reuse. Preserve this file with the folder. If ownership is disputed, review the history or select a separate destination.
+
+## Qualification
+
+The feature branch is for integration testing. A successful local test run does not qualify removable media, SMB, Windows junctions, real Linux bind mounts or mid-transfer disconnects across all engines. The watcher checks periodically and catches up on rebind. Preflight and final checks cannot roll back changes made by an external mirror process during a disconnect.

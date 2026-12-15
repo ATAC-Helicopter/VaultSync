@@ -569,7 +569,11 @@ DELETE FROM sqlite_sequence;";
             return [.. rows];
         }
 
-        public int AddProject(Project p)
+        public int AddProject(Project p) => InsertProject(p, checkRegistration: false);
+
+        public int RegisterProject(Project p) => InsertProject(p, checkRegistration: true);
+
+        private int InsertProject(Project p, bool checkRegistration)
         {
             using SqliteConnection c = Open();
             string externalId = string.IsNullOrWhiteSpace(p.ExternalId)
@@ -579,6 +583,15 @@ DELETE FROM sqlite_sequence;";
             if (!p.IsImported && SourceAvailabilityService.Inspect(p.RootPath, null, out var observed) == SourceState.Available)
                 identity = observed;
             using var tx = c.BeginTransaction();
+            if (checkRegistration)
+            {
+                if (identity is null) throw new IOException("Cannot verify project source.");
+                string slug = BackupService.GetProjectBackupFolderName(p.Name);
+                if (c.Query<string>("SELECT name FROM projects", transaction: tx)
+                    .Any(n => string.Equals(BackupService.GetProjectBackupFolderName(n), slug, StringComparison.OrdinalIgnoreCase)) ||
+                    c.ExecuteScalar<int>("SELECT count(*) FROM project_sources WHERE identity=@identity", new { identity }, tx) > 0)
+                    throw new InvalidOperationException("The project source or backup folder is already registered.");
+            }
             int id = c.ExecuteScalar<int>(
                 """
                 INSERT INTO projects(external_id, is_imported, needs_restore, preferred_destination_id, encryption_policy, encryption_key_ref, restore_mode, verification_policy, tags, group_id, name, root_path, preset, created_utc)
@@ -890,12 +903,13 @@ DELETE FROM sqlite_sequence;";
             return rows > 0;
         }
 
-        public DeleteStats DeleteProjectCascade(string name)
+        public DeleteStats DeleteProjectCascade(string name) =>
+            DeleteProjectCascade(GetProjectByName(name)?.Id ?? 0);
+
+        public DeleteStats DeleteProjectCascade(int projId)
         {
             using SqliteConnection c = Open();
             using SqliteTransaction tx = c.BeginTransaction();
-
-            int projId = c.ExecuteScalar<int>("SELECT id FROM projects WHERE name=@name", new { name }, tx);
             if (projId == 0)
                 return new DeleteStats(0, 0, 0);
 

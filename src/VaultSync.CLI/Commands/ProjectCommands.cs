@@ -39,7 +39,7 @@ namespace VaultSync.CLI.Commands
                 throw new InvalidOperationException($"Project '{s.Name}' already exists");
 
             SourceAvailabilityService.ValidateTarget(repo, ConfigHelper.Load(), 0, fullPath);
-            int id = repo.AddProject(new Project { Name = s.Name, RootPath = fullPath, Preset = s.Preset });
+            int id = repo.RegisterProject(new Project { Name = s.Name, RootPath = fullPath, Preset = s.Preset });
 
             if (!s.Quiet)
                 AnsiConsole.MarkupLine($"[green]Added[/] project [bold]{Markup.Escape(s.Name)}[/] (id {id}) -> {Markup.Escape(fullPath)} [grey](preset: {Markup.Escape(s.Preset)})[/]");
@@ -70,7 +70,8 @@ namespace VaultSync.CLI.Commands
             var repo = new SqliteRepository(db);
             repo.EnsureSchema();
 
-            if (repo.GetProjectByName(s.Name) is null)
+            var existing = repo.GetProjectByName(s.Name);
+            if (existing is null)
                 throw new InvalidOperationException($"Project '{s.Name}' not found");
 
             if (!s.Yes)
@@ -82,7 +83,7 @@ namespace VaultSync.CLI.Commands
                 if (!confirm) { AnsiConsole.MarkupLine("[yellow]Aborted[/]"); return Task.FromResult(1); }
             }
 
-            DeleteStats stats = repo.DeleteProjectCascade(s.Name);
+            DeleteStats stats = repo.DeleteProjectCascade(existing.Id);
             if (stats.Projects == 0)
                 throw new InvalidOperationException($"Project '{s.Name}' not found (nothing deleted)");
 

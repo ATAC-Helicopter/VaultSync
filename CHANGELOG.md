@@ -11,6 +11,8 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 
 ### Changed
 
+- [Project locations](docs/PROJECT_LOCATIONS.md) support multiple discovery folders, explicit source changes and offline history. Platform qualification is pending.
+
 - [VS-1998] Record interface stalls and recovery outside the UI thread.
 - [VS-1998] Prevent revoked diagnostic requests from delaying delivery after renewed consent. (@ameenalqershi)
 - [VS-1980] Restore Sonar coverage reporting with XML-compatible Avalonia helper names (coverage follow-up to #908).
