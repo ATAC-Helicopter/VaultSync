@@ -23,6 +23,8 @@ public static class SourceAvailabilityService
                 return SourceState.Unknown;
             }
             observed = $"{id.Device:X}:{id.Inode:X}";
+            if (OperatingSystem.IsLinux())
+                observed += ":" + LinuxProjectMount.Fingerprint(Path.GetFullPath(path));
             if (expected is not null && observed != expected)
                 return SourceState.IdentityChanged;
             using var entries = Directory.EnumerateFileSystemEntries(path).GetEnumerator();

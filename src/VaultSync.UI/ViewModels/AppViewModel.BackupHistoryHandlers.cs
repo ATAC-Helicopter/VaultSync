@@ -1515,7 +1515,7 @@ namespace VaultSync.UI.ViewModels
             }
 
             string restoreMode = ProjectRestoreMode.Normalize(project.RestoreMode);
-            if (string.IsNullOrWhiteSpace(project.RootPath) || !Directory.Exists(project.RootPath))
+            if (!_repo.IsExpectedSource(project))
                 restoreMode = ProjectRestoreMode.Sandbox;
             string projectRoot = ResolveRestoreTarget(project, restoreMode);
             if (string.IsNullOrWhiteSpace(projectRoot))

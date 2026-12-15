@@ -600,7 +600,7 @@ public class SnapshotService
                      $"added={changes.Added.Count}, modified={changes.Modified.Count}, deleted={changes.Deleted.Count}, unchanged={changes.Unchanged.Count}, totalFiles={totalFiles}, totalBytes={totalBytes}");
     }
 
-    private void ApplySnapshotRetentionIfNeeded(Project project, int? maxSnapshotsToKeep)
+    internal void ApplySnapshotRetentionIfNeeded(Project project, int? maxSnapshotsToKeep)
     {
         if (!maxSnapshotsToKeep.HasValue || maxSnapshotsToKeep.Value <= 0)
             return;

@@ -25,6 +25,13 @@ public partial class SqliteRepository
         }
     }
 
+    public bool IsExpectedSource(Project project)
+    {
+        using var c = Open();
+        var expected = c.QuerySingleOrDefault<string>("SELECT identity FROM project_sources WHERE project_id=@Id", new { project.Id });
+        return SourceAvailabilityService.Inspect(project.RootPath, expected, out _) == SourceState.Available;
+    }
+
     public void VerifySource(Project project)
     {
         var registered = GetProjectById(project.Id);
@@ -63,6 +70,15 @@ public partial class SqliteRepository
             ON CONFLICT(project_id) DO UPDATE SET identity=excluded.identity, rehash=1
             """, new { project.Id, identity }, tx);
         tx.Commit();
+    }
+
+    internal void DiscardUncommittedSnapshot(int projectId, int id)
+    {
+        using var c = Open();
+        c.Execute("""
+            DELETE FROM snapshots WHERE id=@id AND project_id=@projectId
+            AND NOT EXISTS (SELECT 1 FROM backups WHERE snapshot_id=@id)
+            """, new { id, projectId });
     }
 
     internal bool RequiresRehash(int id)

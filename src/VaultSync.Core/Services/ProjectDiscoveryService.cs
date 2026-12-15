@@ -140,6 +140,17 @@ namespace VaultSync.Core.Services
             }
         }
 
+        public static IEnumerable<ProjectRootConfig> DistinctMetadataRoots(AppConfig config)
+        {
+            var identity = new FilesystemIdentityService();
+            var seen = new HashSet<DirectoryIdentity>();
+            foreach (var root in config.GetProjectRoots().Where(r => r.Enabled))
+            {
+                if (identity.Observe(root.Path) is { } id && seen.Add(id))
+                    yield return root;
+            }
+        }
+
         private static string GetDefaultRoot()
         {
 #if WINDOWS

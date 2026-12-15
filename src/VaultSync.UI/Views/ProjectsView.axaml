@@ -974,6 +974,7 @@
           <!-- Actions: open folder + snapshot -->
 
           <StackPanel Grid.Row="1" Spacing="10">
+            <TextBlock IsVisible="{Binding !IsLocalSourceAvailable}" Text="{infra:LocalizedString Key=Destinations.Test.Unavailable}" />
             <WrapPanel ItemSpacing="8"
                        LineSpacing="8"
                        HorizontalAlignment="Left">

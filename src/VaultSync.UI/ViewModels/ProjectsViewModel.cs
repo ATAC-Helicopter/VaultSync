@@ -807,7 +807,7 @@ public partial class ProjectsViewModel : ViewModelBase
         {
             IsLoading = true;
 
-            var config = await Task.Run(_configStore.Load);
+            var config = await Task.Run(forceDiscovery ? _configStore.Load : (Func<AppConfig>)_configStore.GetSnapshot);
             RefreshGroupAutoBackupStateFromConfig(config);
             ShowProjectAvatars = config.Appearance.ShowProjectAvatars;
             OnPropertyChanged(nameof(ShowProjectAvatars));
@@ -818,6 +818,11 @@ public partial class ProjectsViewModel : ViewModelBase
                 return BuildProjectItems(config, discovered);
             });
 
+            if (_configStore.GetSnapshot().ProjectRootsRevision != config.ProjectRootsRevision)
+            {
+                Interlocked.Exchange(ref _refreshQueued, 1);
+                return;
+            }
             _allProjects.Clear();
             _allProjects.AddRange(projectItems);
 
@@ -972,6 +977,8 @@ public partial class ProjectsViewModel : ViewModelBase
         var stats = ResolveProjectStats(source, context, out Project? existingProject);
         var vm = CreateProjectItemViewModel(source, existingProject, stats);
 
+        if (existingProject is not null && vm.IsLocalSourceAvailable && context.Repository is not null)
+            vm.IsLocalSourceAvailable = context.Repository.IsExpectedSource(existingProject);
         vm.LocationName = config.ProjectRoots?.FirstOrDefault(r =>
             r.Id == source.RootId || (!string.IsNullOrEmpty(source.Path) &&
             DiscoveryPathComparer.Equals(NormalizeProjectPath(r.Path), NormalizeProjectPath(Path.GetDirectoryName(source.Path)))))?.Name ?? "";
@@ -1248,7 +1255,9 @@ public partial class ProjectsViewModel : ViewModelBase
         var selectedProjectId = SelectedProject?.ProjectId;
         var newList = SortProjectItems(GetFilteredProjects()).ToList();
         SyncProjectsCollection(newList);
-        var retainedSelection = newList.FirstOrDefault(project => project.ProjectId == selectedProjectId);
+        var retainedSelection = selectedProjectId is > 0
+            ? newList.FirstOrDefault(project => project.ProjectId == selectedProjectId)
+            : newList.FirstOrDefault(project => project.Path == SelectedProject?.Path);
         if (retainedSelection is not null)
             SelectedProject = retainedSelection;
         RestoreProjectSelection(autoSelectIfNone);
@@ -1970,7 +1979,7 @@ public partial class ProjectsViewModel : ViewModelBase
         var selectedProject = SelectedProject;
         if (selectedProject is null)
             return;
-        if (selectedProject.IsImported && !selectedProject.IsLocalSourceAvailable)
+        if (selectedProject.IsRegistered && !selectedProject.IsLocalSourceAvailable)
             return;
 
         try

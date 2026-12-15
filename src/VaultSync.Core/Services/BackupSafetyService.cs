@@ -86,6 +86,8 @@ public static class BackupSafetyService
         target = ResolveDirectoryAliases(target);
         EnsureSeparatedRoots(source, target);
         EnsurePhysicalSeparation(source, target, new FilesystemIdentityService());
+        if (OperatingSystem.IsLinux() && LinuxProjectMount.Overlaps(source, target, LinuxProjectMount.Read()))
+            throw new InvalidOperationException("Unsafe backup destination: overlapping mounted directories.");
     }
 
     internal static void EnsurePhysicalSeparation(string source, string target, IFilesystemIdentityService identity)

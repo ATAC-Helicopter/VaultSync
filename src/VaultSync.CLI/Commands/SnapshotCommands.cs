@@ -81,7 +81,7 @@ namespace VaultSync.CLI.Commands
 
             Core.Models.Project proj = repo.GetProjectByName(s.Name) ?? throw new InvalidOperationException($"Project '{s.Name}' not found.");
 
-            IEnumerable<Core.Models.Snapshot> snaps = repo.GetSnapshotsForProject(proj.Name);
+            IEnumerable<Core.Models.Snapshot> snaps = repo.GetSnapshotsForProject(proj.Id);
             if (s.Limit is int lim && lim > 0) snaps = snaps.Take(lim);
 
             var list = snaps.ToList();
@@ -134,7 +134,7 @@ namespace VaultSync.CLI.Commands
 
             Core.Models.Project proj = repo.GetProjectByName(s.Name) ?? throw new InvalidOperationException($"Project '{s.Name}' not found.");
 
-            var snaps = repo.GetSnapshotsForProject(proj.Name).ToList();
+            var snaps = repo.GetSnapshotsForProject(proj.Id).ToList();
             if (snaps.Count < 1) throw new InvalidOperationException("No snapshots exist for this project.");
 
             DiffSelection selection = ResolveDiffSelection(snaps, s);
@@ -296,7 +296,7 @@ namespace VaultSync.CLI.Commands
 
             Core.Models.Project proj = repo.GetProjectByName(s.Name) ?? throw new InvalidOperationException($"Project '{s.Name}' not found.");
 
-            var snaps = repo.GetSnapshotsForProject(proj.Name).ToList();
+            var snaps = repo.GetSnapshotsForProject(proj.Id).ToList();
             if (snaps.Count == 0)
             {
                 AnsiConsole.MarkupLine("[yellow]No snapshots to prune[/].");
@@ -324,7 +324,7 @@ namespace VaultSync.CLI.Commands
 
             if (planned.Count == 0 || s.DryRun) return Task.FromResult(0);
 
-            (int snapshots, int files) = repo.DeleteSnapshotsById(proj.Name, planned);
+            (int snapshots, int files) = repo.DeleteSnapshotsById(proj.Id, planned);
             AnsiConsole.MarkupLine($"[green]Pruned[/] snapshots: {snapshots}, files: {files}");
             return Task.FromResult(0);
         }

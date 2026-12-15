@@ -38,6 +38,29 @@ public sealed class ProjectLocationSafetyTests
     }
 
     [Fact]
+    public void BindOfNestedDirectoryIsInsideSourceEvenWhenTargetIsMissing()
+    {
+        var mounts = LinuxProjectMount.Parse([
+            "1 0 8:1 / / rw - ext4 /dev/test rw",
+            @"2 1 8:1 /dev/app/assets /mnt/other\040disk rw - ext4 /dev/test rw"]);
+        Assert.True(LinuxProjectMount.Overlaps("/dev/app", "/mnt/other disk/future", mounts));
+        Assert.False(LinuxProjectMount.Overlaps("/dev/application", "/mnt/other disk/future", mounts));
+    }
+
+    [Fact]
+    public void StorageOwnershipSurvivesReopeningAndRejectsAnotherExternalId()
+    {
+        using var temp = new TempDirectory();
+        var repo = TestRepository.Create(Path.Combine(temp.Path, "test.db"));
+        var a = repo.GetProjectById(TestRepository.AddProject(repo, "One", temp.Path))!;
+        var b = repo.GetProjectById(TestRepository.AddProject(repo, "Two", temp.Path))!;
+        var folder = Directory.CreateDirectory(Path.Combine(temp.Path, "storage")).FullName;
+        new BackupService(repo).EnsureFolderOwner(a, folder);
+        new BackupService(repo).EnsureFolderOwner(a, folder);
+        Assert.Throws<InvalidOperationException>(() => new BackupService(repo).EnsureFolderOwner(b, folder));
+    }
+
+    [Fact]
     public async Task ReplacementCannotPublishOrPrune()
     {
         using var temp = new TempDirectory();
