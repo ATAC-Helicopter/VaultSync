@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Розташування проєктів",
+  "Locations.Add": "Додати розташування",
+  "Locations.Default": "За замовчуванням",
+  "Locations.Relocate": "Змінити вихідну теку",
+  "Locations.Hint": "Вилучення розташування зберігає проєкти, файли та історію копій.",
+  "Locations.Error": "Перевірте шляхи або перезавантажте налаштування й повторіть спробу.",
   "Recovery.Wizard.AdvancedFolder": "Додатково: відома папка образу",
   "Recovery.Wizard.RefreshImages": "Оновити образи",
   "Recovery.Wizard.ImagesHelp": "Виберіть копію відновлення. Її вміст буде перевірено після вибору.",

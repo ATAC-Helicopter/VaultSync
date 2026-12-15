@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Папки проектов",
+  "Locations.Add": "Добавить папку",
+  "Locations.Default": "По умолчанию",
+  "Locations.Relocate": "Изменить исходную папку",
+  "Locations.Hint": "При удалении папки из списка сохраняются проекты, файлы и история копий.",
+  "Locations.Error": "Проверьте пути или перезагрузите настройки и повторите попытку.",
   "Recovery.Wizard.AdvancedFolder": "Дополнительно: известная папка образа",
   "Recovery.Wizard.RefreshImages": "Обновить образы",
   "Recovery.Wizard.ImagesHelp": "Выберите копию восстановления. Её содержимое будет проверено после выбора.",

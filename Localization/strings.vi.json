@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Vị trí dự án",
+  "Locations.Add": "Thêm vị trí",
+  "Locations.Default": "Mặc định",
+  "Locations.Relocate": "Đổi thư mục nguồn",
+  "Locations.Hint": "Khi xóa vị trí, dự án, tệp và lịch sử sao lưu vẫn được giữ lại.",
+  "Locations.Error": "Kiểm tra đường dẫn hoặc tải lại cài đặt rồi thử lại.",
   "Recovery.Wizard.AdvancedFolder": "Nâng cao: thư mục ảnh đã biết",
   "Recovery.Wizard.RefreshImages": "Làm mới ảnh",
   "Recovery.Wizard.ImagesHelp": "Chọn một bản sao khôi phục. Nội dung sẽ được xác minh sau khi chọn.",

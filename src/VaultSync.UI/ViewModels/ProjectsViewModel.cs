@@ -807,17 +807,22 @@ public partial class ProjectsViewModel : ViewModelBase
         {
             IsLoading = true;
 
-            var config = await Task.Run(_configStore.GetSnapshot);
+            var config = await Task.Run(forceDiscovery ? _configStore.Load : (Func<AppConfig>)_configStore.GetSnapshot);
             RefreshGroupAutoBackupStateFromConfig(config);
             ShowProjectAvatars = config.Appearance.ShowProjectAvatars;
             OnPropertyChanged(nameof(ShowProjectAvatars));
             RefreshDestinationOptionsInternal(config);
-            var projectItems = await Task.Run(() =>
+            var projectItems = await Task.Run(async () =>
             {
-                var discovered = GetDiscoveredProjects(config, forceDiscovery);
+                var discovered = await GetDiscoveredProjectsAsync(config, forceDiscovery);
                 return BuildProjectItems(config, discovered);
             });
 
+            if (_configStore.GetSnapshot().ProjectRootsRevision != config.ProjectRootsRevision)
+            {
+                Interlocked.Exchange(ref _refreshQueued, 1);
+                return;
+            }
             _allProjects.Clear();
             _allProjects.AddRange(projectItems);
 
@@ -849,11 +854,12 @@ public partial class ProjectsViewModel : ViewModelBase
         }
     }
 
-    private IReadOnlyList<DiscoveredProject> GetDiscoveredProjects(AppConfig config, bool forceDiscovery)
+    private async Task<IReadOnlyList<DiscoveredProject>> GetDiscoveredProjectsAsync(AppConfig config, bool forceDiscovery)
     {
-        var root = ResolveDiscoveryRoot(config);
+        var root = config.ProjectRoots is null ? ResolveDiscoveryRoot(config)
+            : $"{config.ProjectRootsRevision}:{config.ProjectsRoot}";
         var cacheFresh = !forceDiscovery
-            && string.Equals(_cachedDiscoveryRoot, root, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(_cachedDiscoveryRoot, root, StringComparison.Ordinal)
             && (DateTime.UtcNow - _cachedDiscoveryUtc) < DiscoveryCacheTtl;
 
         if (cacheFresh)
@@ -862,7 +868,7 @@ public partial class ProjectsViewModel : ViewModelBase
         IReadOnlyList<DiscoveredProject> discovered;
         try
         {
-            discovered = _discovery.DiscoverAsync(config).GetAwaiter().GetResult();
+            discovered = await _discovery.DiscoverAsync(config);
         }
         catch
         {
@@ -909,10 +915,6 @@ public partial class ProjectsViewModel : ViewModelBase
             var repo = CreateRepository(config);
             repo.ReconcileHistoricalImportedProjectOrigins();
             var registeredProjects = repo.GetAllProjects().ToList();
-            var projectsByName = registeredProjects
-                .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-
             var latestBackupsByProject = repo.GetLatestBackupsPerProject()
                 .GroupBy(b => b.ProjectId)
                 .ToDictionary(g => g.Key, g => g.First());
@@ -920,7 +922,6 @@ public partial class ProjectsViewModel : ViewModelBase
             return new ProjectBuildContext(
                 repo,
                 registeredProjects,
-                projectsByName,
                 repo.GetLatestSnapshotInfoByProject(),
                 latestBackupsByProject);
         }
@@ -930,63 +931,39 @@ public partial class ProjectsViewModel : ViewModelBase
         }
     }
 
-    // Linux discovery paths can differ only by case and still name different
-    // folders. Keep the established Windows/macOS comparison for those platforms.
-    private static StringComparer DiscoveryPathComparer => OperatingSystem.IsLinux()
-        ? StringComparer.Ordinal
-        : StringComparer.OrdinalIgnoreCase;
+    private static StringComparer DiscoveryPathComparer => StringComparer.Ordinal;
 
     private static List<DiscoveredProject> CreateProjectSources(IReadOnlyList<DiscoveredProject> discovered, IReadOnlyList<Project> registeredProjects)
     {
-        var projectSources = new List<DiscoveredProject>();
-        var seenPaths = new HashSet<string>(DiscoveryPathComparer);
-        var registeredPaths = new HashSet<string>(
-            registeredProjects.Select(project => NormalizeProjectPath(project.RootPath))
-                .Where(path => !string.IsNullOrWhiteSpace(path)),
-            DiscoveryPathComparer);
-        var importedNames = new HashSet<string>(
-            registeredProjects.Where(project => project.IsImported).Select(project => project.Name),
-            StringComparer.OrdinalIgnoreCase);
-        foreach (var item in discovered)
-        {
-            var normalized = NormalizeProjectPath(item.Path);
-            // Names are registration keys. A same-named but unbound folder
-            // must not acquire an imported project's identity or source actions.
-            // An explicitly registered path still takes precedence.
-            if (importedNames.Contains(item.Name) && !registeredPaths.Contains(normalized))
-                continue;
-
-            projectSources.Add(item);
-            if (!string.IsNullOrWhiteSpace(normalized))
-                seenPaths.Add(normalized);
-        }
-
+        var result = new List<DiscoveredProject>();
+        var paths = new HashSet<string>(DiscoveryPathComparer);
+        var physical = new HashSet<DirectoryIdentity>();
+        var identity = new FilesystemIdentityService();
+        var slugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var project in registeredProjects)
         {
-            AddRegisteredProjectSource(projectSources, seenPaths, project);
+            // Keep every registration, even if a legacy database already has aliases.
+            string path = project.RootPath ?? string.Empty;
+            result.Add(new DiscoveredProject(project.Name, path, null, null) { RegisteredId = project.Id });
+            slugs.Add(BackupService.GetProjectBackupFolderName(project.Name));
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                paths.Add(NormalizeProjectPath(path));
+                if (identity.Observe(path) is { } id) physical.Add(id);
+            }
         }
-
-        return projectSources;
-    }
-
-    private static void AddRegisteredProjectSource(List<DiscoveredProject> projectSources, HashSet<string> seenPaths, Project project)
-    {
-        var rootPath = project.RootPath?.Trim() ?? string.Empty;
-
-        var normalizedRoot = NormalizeProjectPath(rootPath);
-        if (!string.IsNullOrWhiteSpace(normalizedRoot) && seenPaths.Contains(normalizedRoot))
-            return;
-
-        projectSources.Add(new DiscoveredProject(
-            string.IsNullOrWhiteSpace(project.Name)
-                ? Path.GetFileName(rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
-                : project.Name,
-            rootPath,
-            null,
-            null));
-
-        if (!string.IsNullOrWhiteSpace(normalizedRoot))
-            seenPaths.Add(normalizedRoot);
+        foreach (var item in discovered)
+        {
+            if (!paths.Add(NormalizeProjectPath(item.Path)) || item.Identity is { } id && !physical.Add(id))
+                continue;
+            if (item.RootId is null && registeredProjects.Any(p => p.IsImported &&
+                string.Equals(p.Name, item.Name, StringComparison.OrdinalIgnoreCase))) continue;
+            string label = item.Name;
+            for (int suffix = 2; !slugs.Add(BackupService.GetProjectBackupFolderName(label)); suffix++)
+                label = $"{item.Name} ({suffix})";
+            result.Add(item with { Name = label });
+        }
+        return result;
     }
 
     private static bool IsProjectVisible(DiscoveredProject project, HashSet<string> hiddenPaths)
@@ -1000,6 +977,11 @@ public partial class ProjectsViewModel : ViewModelBase
         var stats = ResolveProjectStats(source, context, out Project? existingProject);
         var vm = CreateProjectItemViewModel(source, existingProject, stats);
 
+        if (existingProject is not null && vm.IsLocalSourceAvailable && context.Repository is not null)
+            vm.IsLocalSourceAvailable = context.Repository.IsExpectedSource(existingProject);
+        vm.LocationName = config.ProjectRoots?.FirstOrDefault(r =>
+            r.Id == source.RootId || (!string.IsNullOrEmpty(source.Path) &&
+            DiscoveryPathComparer.Equals(NormalizeProjectPath(r.Path), NormalizeProjectPath(Path.GetDirectoryName(source.Path)))))?.Name ?? "";
         vm.SetAvatarFromNameAndStore(source.Path, AvatarStore.GetAvatarForProject(source.Path), vm.ExternalId);
         UpdateProjectDestinationDisplay(vm, config);
         UpdateProjectEncryptionDisplay(vm, config);
@@ -1028,19 +1010,8 @@ public partial class ProjectsViewModel : ViewModelBase
 
         try
         {
-            string normalizedSource = NormalizeProjectPath(source.Path);
-            if (!string.IsNullOrWhiteSpace(normalizedSource))
-                existingProject = context.RegisteredProjects.FirstOrDefault(project =>
-                    DiscoveryPathComparer.Equals(NormalizeProjectPath(project.RootPath), normalizedSource));
-            if (existingProject is null)
-            {
-                // SQLite's registration key is case-sensitive. Prefer an exact
-                // registered name before the legacy case-insensitive fallback.
-                existingProject = context.RegisteredProjects.FirstOrDefault(project =>
-                    string.Equals(project.Name, source.Name, StringComparison.Ordinal));
-                if (existingProject is null)
-                    context.ProjectsByName.TryGetValue(source.Name, out existingProject);
-            }
+            if (source.RegisteredId > 0)
+                existingProject = context.RegisteredProjects.FirstOrDefault(p => p.Id == source.RegisteredId);
             return existingProject is null
                 ? stats
                 : stats.WithRepositoryData(existingProject.Id, context.LatestSnapshotsByProject, context.LatestBackupsByProject);
@@ -1271,6 +1242,7 @@ public partial class ProjectsViewModel : ViewModelBase
     {
         return terms.All(term =>
             (!string.IsNullOrEmpty(project.Name) && project.Name.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+            project.LocationName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
             (!string.IsNullOrEmpty(project.Path) && project.Path.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
             (!string.IsNullOrEmpty(project.TagsDisplay) && project.TagsDisplay.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
             project.TagChips.Any(tag =>
@@ -1283,7 +1255,9 @@ public partial class ProjectsViewModel : ViewModelBase
         var selectedProjectId = SelectedProject?.ProjectId;
         var newList = SortProjectItems(GetFilteredProjects()).ToList();
         SyncProjectsCollection(newList);
-        var retainedSelection = newList.FirstOrDefault(project => project.ProjectId == selectedProjectId);
+        var retainedSelection = selectedProjectId is > 0
+            ? newList.FirstOrDefault(project => project.ProjectId == selectedProjectId)
+            : newList.FirstOrDefault(project => project.Path == SelectedProject?.Path);
         if (retainedSelection is not null)
             SelectedProject = retainedSelection;
         RestoreProjectSelection(autoSelectIfNone);
@@ -1886,7 +1860,7 @@ public partial class ProjectsViewModel : ViewModelBase
             "Checking indexed backups and stored data...");
         IsRemoveProjectPreviewOpen = true;
 
-        _ = Task.Run(() => BuildRemoveProjectPreview(project.Name)).ContinueWith(
+        _ = Task.Run(() => BuildRemoveProjectPreview(project.ProjectId)).ContinueWith(
             task => Dispatcher.UIThread.Post(() =>
             {
                 if (!IsRemoveProjectPreviewOpen ||
@@ -1905,11 +1879,11 @@ public partial class ProjectsViewModel : ViewModelBase
             TaskScheduler.Default);
     }
 
-    private string BuildRemoveProjectPreview(string projectName)
+    private string BuildRemoveProjectPreview(int projectId)
     {
         AppConfig config = _configStore.GetSnapshot();
         SqliteRepository repo = CreateRepository(config);
-        Project? project = repo.GetProjectByName(projectName);
+        Project? project = repo.GetProjectById(projectId);
         if (project is null)
         {
             return L(
@@ -1933,6 +1907,7 @@ public partial class ProjectsViewModel : ViewModelBase
 
         IsRemoveProjectPreviewOpen = false;
 
+        var removedProjectId = SelectedProject.ProjectId;
         var removedProjectName = SelectedProject.Name;
         var removedProjectPath = SelectedProject.Path;
 
@@ -1942,7 +1917,7 @@ public partial class ProjectsViewModel : ViewModelBase
             {
                 var config = _configStore.GetSnapshot();
                 var repo = CreateRepository(config);
-                var existing = repo.GetProjectByName(removedProjectName);
+                var existing = repo.GetProjectById(removedProjectId);
                 if (existing is null)
                 {
                     HideProjectPathInConfig(removedProjectPath);
@@ -2004,7 +1979,7 @@ public partial class ProjectsViewModel : ViewModelBase
         var selectedProject = SelectedProject;
         if (selectedProject is null)
             return;
-        if (selectedProject.IsImported && !selectedProject.IsLocalSourceAvailable)
+        if (selectedProject.IsRegistered && !selectedProject.IsLocalSourceAvailable)
             return;
 
         try
@@ -2012,7 +1987,7 @@ public partial class ProjectsViewModel : ViewModelBase
             var config = await Task.Run(_configStore.GetSnapshot);
             var repo = CreateRepository(config);
 
-            var existing = repo.GetProjectByName(selectedProject.Name);
+            var existing = repo.GetProjectById(selectedProject.ProjectId);
             if (existing is null)
             {
                 RegisterProjectForSnapshots(repo, selectedProject);
@@ -2034,6 +2009,28 @@ public partial class ProjectsViewModel : ViewModelBase
         RefreshSelectedProjectRegistration();
     }
 
+    public async Task RelocateAsync(ProjectItemViewModel selected, string target)
+    {
+        try
+        {
+            await Task.Run(() =>
+            {
+                var config = _configStore.Load();
+                var repo = CreateRepository(config);
+                var project = repo.GetProjectById(selected.ProjectId);
+                if (project is null || project.ExternalId != selected.ExternalId || project.RootPath != selected.Path)
+                    throw new InvalidOperationException("Stale selection.");
+                SourceAvailabilityService.Relocate(repo, config, project, target);
+            });
+            await RefreshAsync(forceDiscovery: true);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsLogger.Record($"Relocation failed: {ex.Message}");
+            ShowNotification(L("Locations.Error", "Check the paths or reload the settings and try again."), NotificationSeverity.Error);
+        }
+    }
+
     private void RegisterProjectForSnapshots(SqliteRepository repo, ProjectItemViewModel selectedProject)
     {
         if (string.IsNullOrWhiteSpace(selectedProject.Preset))
@@ -2053,7 +2050,9 @@ public partial class ProjectsViewModel : ViewModelBase
             EncryptionPolicy = selectedProject.EncryptionPolicy
         };
 
-        repo.AddProject(project);
+        SourceAvailabilityService.ValidateTarget(repo, _configStore.GetSnapshot(), 0, project.RootPath);
+        selectedProject.ProjectId = repo.RegisterProject(project);
+        selectedProject.ExternalId = repo.GetProjectById(selectedProject.ProjectId)!.ExternalId;
         UnhideProjectPathInConfig(project.RootPath);
         ShowNotification(Lf("Projects.Notification.Registered", "Project '{0}' registered. Next click will create a snapshot.", project.Name), NotificationSeverity.Info);
 
@@ -2288,14 +2287,14 @@ public partial class ProjectsViewModel : ViewModelBase
         var refreshToken = Interlocked.Increment(ref _selectedProjectRefreshToken);
         var projectName = SelectedProject.Name;
 
-        _ = RefreshSelectedProjectRegistrationAsync(refreshToken, projectName);
+        _ = RefreshSelectedProjectRegistrationAsync(refreshToken, projectName, SelectedProject.ProjectId);
     }
 
-    private async Task RefreshSelectedProjectRegistrationAsync(int refreshToken, string projectName)
+    private async Task RefreshSelectedProjectRegistrationAsync(int refreshToken, string projectName, int projectId)
     {
         try
         {
-            ProjectRegistrationSnapshot snapshot = await Task.Run(() => LoadProjectRegistrationSnapshot(projectName)).ConfigureAwait(false);
+            ProjectRegistrationSnapshot snapshot = await Task.Run(() => LoadProjectRegistrationSnapshot(projectId)).ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() => ApplyProjectRegistrationSnapshot(refreshToken, projectName, snapshot));
         }
         catch (Exception ex)
@@ -2304,13 +2303,13 @@ public partial class ProjectsViewModel : ViewModelBase
         }
     }
 
-    private ProjectRegistrationSnapshot LoadProjectRegistrationSnapshot(string projectName)
+    private ProjectRegistrationSnapshot LoadProjectRegistrationSnapshot(int projectId)
     {
         try
         {
             var config = _configStore.GetSnapshot();
             var repo = CreateRepository(config);
-            var existing = repo.GetProjectByName(projectName);
+            var existing = repo.GetProjectById(projectId);
             return new ProjectRegistrationSnapshot(
                 existing is null,
                 existing?.Id ?? 0,
@@ -2420,7 +2419,7 @@ public partial class ProjectsViewModel : ViewModelBase
         {
             var config = _configStore.GetSnapshot();
             var repo = CreateRepository(config);
-            var project = repo.GetProjectByName(vm.Name);
+            var project = repo.GetProjectById(vm.ProjectId);
             if (project is null)
                 return;
 
@@ -3304,12 +3303,11 @@ public partial class ProjectsViewModel : ViewModelBase
     private sealed record ProjectBuildContext(
         SqliteRepository? Repository,
         IReadOnlyList<Project> RegisteredProjects,
-        IReadOnlyDictionary<string, Project> ProjectsByName,
         IReadOnlyDictionary<int, (DateTime CreatedUtc, long TotalBytes)> LatestSnapshotsByProject,
         IReadOnlyDictionary<int, Backup> LatestBackupsByProject)
     {
         public static ProjectBuildContext Empty { get; } =
-            new(null, [], new Dictionary<string, Project>(StringComparer.OrdinalIgnoreCase), new Dictionary<int, (DateTime, long)>(), new Dictionary<int, Backup>());
+            new(null, [], new Dictionary<int, (DateTime, long)>(), new Dictionary<int, Backup>());
     }
 
     private sealed record ProjectStats(DateTime? LastSnapshotTime, long? LastSnapshotBytes)
@@ -3391,8 +3389,9 @@ public class ProjectItemViewModel : ViewModelBase
     public string ImportDescription => IsLocalSourceAvailable
         ? L("Projects.Imported.Available", "Imported project. Its source folder is available on this machine.")
         : L("Projects.Imported.Unavailable", "Imported backup history. Restore or link a local source folder before creating snapshots.");
+    public string LocationName { get; set; } = "";
     public string SourcePathDisplay => string.IsNullOrWhiteSpace(Path)
-        ? L("Projects.Imported.NoPath", "No local folder linked") : Path;
+        ? L("Projects.Imported.NoPath", "No local folder linked") : string.IsNullOrEmpty(LocationName) ? Path : $"{LocationName} · {Path}";
     public void RefreshImportLabels() => OnPropertiesChanged(nameof(ImportLabel), nameof(ImportDescription), nameof(SourcePathDisplay));
 
     private static string L(string key, string fallback)

@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "प्रोजेक्ट के स्थान",
+  "Locations.Add": "स्थान जोड़ें",
+  "Locations.Default": "डिफ़ॉल्ट",
+  "Locations.Relocate": "स्रोत फ़ोल्डर बदलें",
+  "Locations.Hint": "स्थान हटाने पर प्रोजेक्ट, फ़ाइलें और बैकअप इतिहास सुरक्षित रहते हैं।",
+  "Locations.Error": "पथ जाँचें या सेटिंग फिर से लोड करके दोबारा कोशिश करें।",
   "Recovery.Wizard.AdvancedFolder": "उन्नत: ज्ञात इमेज फ़ोल्डर",
   "Recovery.Wizard.RefreshImages": "इमेज रीफ़्रेश करें",
   "Recovery.Wizard.ImagesHelp": "पुनर्प्राप्ति प्रति चुनें। चयन के बाद उसकी सामग्री सत्यापित की जाएगी।",

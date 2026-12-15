@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Ubicaciones de proyectos",
+  "Locations.Add": "Añadir ubicación",
+  "Locations.Default": "Predeterminada",
+  "Locations.Relocate": "Cambiar carpeta de origen",
+  "Locations.Hint": "Al quitar una ubicación se conservan los proyectos, archivos e historial de copias.",
+  "Locations.Error": "Revisa las rutas o vuelve a cargar los ajustes e inténtalo de nuevo.",
   "Recovery.Wizard.AdvancedFolder": "Avanzado: carpeta de imagen conocida",
   "Recovery.Wizard.RefreshImages": "Actualizar imágenes",
   "Recovery.Wizard.ImagesHelp": "Selecciona una copia de recuperación. Su contenido se verificará después de seleccionarla.",

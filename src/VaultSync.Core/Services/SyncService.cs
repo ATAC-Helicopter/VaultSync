@@ -18,8 +18,15 @@ namespace VaultSync.Core.Services
             _runner = runner;
         }
 
-        public Task<int> SyncAsync(Project project, string destination, bool dryRun, CancellationToken ct)
-            => _runner.SyncAsync(project, destination, dryRun, ct);
+        public async Task<int> SyncAsync(Project project, string destination, bool dryRun, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            BackupSafetyService.EnsureSafeBackupRoot(project, destination);
+            string identity = SourceAvailabilityService.Require(project.RootPath);
+            int result = await _runner.SyncAsync(project, destination, dryRun, ct).ConfigureAwait(false);
+            SourceAvailabilityService.Require(project.RootPath, identity);
+            return result;
+        }
 
         public string RunnerName => _runner.Name;
 

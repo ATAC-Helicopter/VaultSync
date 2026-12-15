@@ -469,26 +469,8 @@ namespace VaultSync.UI.ViewModels
             }
 
             string? projectsRoot = cfg.ProjectsRoot;
-            if (ProjectRootResolver.TryResolveExistingProjectRoot(
-                    projectsRoot,
-                    project.Name,
-                    project.RootPath,
-                    out string resolvedRoot))
-            {
-                if (!string.Equals(
-                        NormalizePathForComparison(project.RootPath),
-                        NormalizePathForComparison(resolvedRoot),
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    TryUpdateProjectRootPath(project, resolvedRoot);
-                }
-
-                resolvedProject = project with
-                {
-                    RootPath = resolvedRoot
-                };
+            if (Path.IsPathFullyQualified(project.RootPath) && Directory.Exists(project.RootPath))
                 return true;
-            }
 
             string expected = string.IsNullOrWhiteSpace(project.RootPath)
                 ? (projectsRoot ?? string.Empty)

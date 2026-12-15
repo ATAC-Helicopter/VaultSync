@@ -737,6 +737,7 @@ namespace VaultSync.UI
                 _localizationService.SetLanguage(_selectedLanguageCode);
 
                 _projectsRootPath      = cfg.ProjectsRoot ?? "";
+                LoadLocations(cfg);
                 _resumeLastSession     = cfg.ResumeLastSession;
                 _showWindowOnTrayActions = cfg.Behavior.ShowWindowOnTrayActions;
                 _showTrayIcon            = cfg.Behavior.ShowTrayIcon;

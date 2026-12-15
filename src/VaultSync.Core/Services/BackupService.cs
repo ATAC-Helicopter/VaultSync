@@ -569,7 +569,8 @@ public sealed class BackupService(
         }
 
         TimeSpan ttl = cacheTtl ?? TimeSpan.FromSeconds(30);
-        string cacheKey = $"{project.Id}|{backupRoot}|{project.Preset}|{useArchiveMode}";
+        if (project.Id > 0) _repo.VerifySource(project);
+        string cacheKey = $"{project.Id}|{project.RootPath}|{backupRoot}|{project.Preset}|{useArchiveMode}";
         if (TryGetCachedPreflight(cacheKey, ttl, out BackupPreflightResult? cached))
         {
             return cached with
@@ -992,9 +993,20 @@ public sealed class BackupService(
         }
 
         // Project-specific backup root: <backupRoot>/project-slug/
+        using var sourceLease = _repo.AcquireSource(project);
+        if (_repo.RequiresRehash(project.Id))
+        {
+            reuseSnapshotId = null;
+            skipIfNoChanges = false;
+            useIncrementalBackups = false;
+        }
         string projectSlug = Slugify(project.Name);
+        if (_repo.GetAllProjects().Any(p => p.Id != project.Id &&
+            string.Equals(Slugify(p.Name), projectSlug, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Ambiguous backup folder ownership.");
         string projectBackupRoot = ResolveBackupWritePath(backupRoot, projectSlug);
         Directory.CreateDirectory(projectBackupRoot);
+        EnsureFolderOwner(project, projectBackupRoot);
 
         // Optional low-disk protection: check free space on the backup target volume
         if (minimumFreeSpacePercent is > 0)
@@ -1028,12 +1040,15 @@ public sealed class BackupService(
 
         long totalBytes = 0;
 
+        using var pending = new PendingBackupSnapshot(_repo, project);
         int snapshotId;
         int totalFilesForProgress = 0;
         List<FileEntry>? filesForProgress = null;
         if (reuseSnapshotId.HasValue)
         {
             snapshotId = reuseSnapshotId.Value;
+            if (_repo.GetSnapshotById(snapshotId)?.ProjectId != project.Id)
+                throw new InvalidOperationException("Snapshot belongs to another project or is missing.");
             progressCallback?.Invoke(0, "Reusing existing snapshot...", string.Empty);
         }
         else
@@ -1047,7 +1062,7 @@ public sealed class BackupService(
                 new SnapshotCreationOptions
                 {
                     HashNow = false,
-                    MaxSnapshotsToKeep = maxSnapshotsToKeep,
+                    MaxSnapshotsToKeep = null,
                     ProgressCallback = (percent, currentFile, etaText) =>
                         progressCallback?.Invoke(percent, currentFile, etaText),
                     UseScanCache = useScanCache,
@@ -1055,6 +1070,7 @@ public sealed class BackupService(
                 },
                 linkedToken);
 
+            pending.Id = snapshotId;
             SnapshotOutcome? outcome = snapshotService.LastCreatedOutcome;
             if (skipIfNoChanges &&
                 !reuseSnapshotId.HasValue &&
@@ -1063,7 +1079,7 @@ public sealed class BackupService(
             {
                 // No file changes: remove the empty backup folder and snapshot, then skip.
                 DeletePartialBackup(backupFolderUsed);
-                _repo.DeleteSnapshotsById(project.Name, [snapshotId]);
+                pending.Discard();
                 progressCallback?.Invoke(100, string.Empty, "No changes detected; backup skipped.");
                 return new BackupRunResult(0, true, false);
             }
@@ -1259,11 +1275,12 @@ public sealed class BackupService(
                     BackupSafetyService.EnsureSafeBackupRoot(project, preferredFinalBackupRoot);
                     string destProjectRoot = ResolveBackupWritePath(preferredFinalBackupRoot, projectSlug);
                     Directory.CreateDirectory(destProjectRoot);
+                    EnsureFolderOwner(project, destProjectRoot);
 
                     string destFolder = ResolveBackupWritePath(
                         preferredFinalBackupRoot, Path.Combine(projectSlug, Path.GetFileName(backupFolder)));
                     if (Directory.Exists(destFolder))
-                        Directory.Delete(destFolder, recursive: true);
+                        throw new IOException("Backup destination already exists.");
 
                     Directory.Move(backupFolder, destFolder);
                     backupRootUsed = preferredFinalBackupRoot;
@@ -1303,6 +1320,7 @@ public sealed class BackupService(
 
         try
         {
+            _repo.VerifySource(project);
             EnsureBackupDataReadyForCommit(backupFolderUsed, useArchiveMode, backupIsEncrypted);
         }
         catch
@@ -1373,6 +1391,11 @@ public sealed class BackupService(
             RuntimeLog.WriteVerbose($"[BackupService] Skipping completion marker on network destination '{backupFolderUsed}'.");
         }
 
+        if (pending.Id is not null)
+        {
+            pending.Id = null;
+            new SnapshotService(_repo, new HashService()).ApplySnapshotRetentionIfNeeded(project, maxSnapshotsToKeep);
+        }
         string completedMessage;
         if (backupIsEncrypted)
             completedMessage = "Backup completed (encrypted).";
@@ -1386,6 +1409,22 @@ public sealed class BackupService(
         // cancellation requested by the final progress notification must not
         // invalidate or delete the already committed backup.
         return new BackupRunResult(backupId, false, false);
+    }
+
+    private sealed class PendingBackupSnapshot(SqliteRepository repo, Project project) : IDisposable
+    {
+        public int? Id { get; set; }
+        public void Discard()
+        {
+            if (Id is not int id) return;
+            repo.DiscardUncommittedSnapshot(project.Id, id);
+            Id = null;
+        }
+        public void Dispose()
+        {
+            try { Discard(); }
+            catch (Exception ex) { RuntimeLog.WriteVerbose($"Failed to discard pending snapshot: {ex.Message}"); }
+        }
     }
 
     private static void EnsureBackupDataReadyForCommit(
@@ -3052,6 +3091,33 @@ public sealed class BackupService(
         return path;
     }
 
+    internal void EnsureFolderOwner(Project project, string folder)
+    {
+        string owner = _repo.GetProjectById(project.Id)?.ExternalId ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(owner)) throw new InvalidOperationException("Missing project identity.");
+        string marker = ResolveBackupWritePath(folder, ".vaultsync-owner");
+        if (!File.Exists(marker))
+        {
+            // Existing storage needs a matching entry in this installation's
+            // backup history. Never claim an unknown nonempty folder by slug.
+            if (Directory.EnumerateFileSystemEntries(folder).Any() &&
+                !_repo.GetBackupsForProject(project.Id).Any(b =>
+                    !string.IsNullOrWhiteSpace(b.DestinationPath) &&
+                    Path.IsPathFullyQualified(b.DestinationPath) &&
+                    string.Equals(Path.GetDirectoryName(Path.GetFullPath(b.Path, b.DestinationPath)),
+                        Path.GetFullPath(folder), StringComparison.Ordinal)))
+                throw new InvalidOperationException("Cannot verify ownership of existing backup storage.");
+            try
+            {
+                using var output = new StreamWriter(new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None));
+                output.Write(owner);
+            }
+            catch (IOException) when (File.Exists(marker)) { }
+        }
+        if (new FileInfo(marker).Length > 4096 || File.ReadAllText(marker) != owner)
+            throw new InvalidOperationException("Backup folder belongs to a different project.");
+    }
+
     private static string Slugify(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -3209,8 +3275,7 @@ public sealed class BackupService(
             return;
         }
 
-        Project? project = _repo.GetAllProjects().FirstOrDefault(p => p.Id == projectId);
-        string? projectName = project?.Name;
+
         Dictionary<int, int> snapshotRefs = backups
             .Select(static backup => backup.SnapshotId)
             .GroupBy(static snapshotId => snapshotId)
@@ -3241,7 +3306,7 @@ public sealed class BackupService(
             .Select(static decision => decision.BackupId)
             .ToHashSet();
         ExecuteRetentionPlan(
-            projectName,
+            projectId,
             backupRoot,
             candidates,
             plannedCandidateIds,
@@ -3250,7 +3315,7 @@ public sealed class BackupService(
     }
 
     private void ExecuteRetentionPlan(
-        string? projectName,
+        int projectId,
         string backupRoot,
         IReadOnlyList<Backup> candidates,
         HashSet<int> plannedCandidateIds,
@@ -3273,7 +3338,7 @@ public sealed class BackupService(
 
             BackupRetentionDeleted?.Invoke(backup);
             _repo.DeleteBackupById(backup.Id);
-            UpdateSnapshotReferences(projectName, backup.SnapshotId, snapshotRefs);
+            UpdateSnapshotReferences(projectId, backup.SnapshotId, snapshotRefs);
             deleted++;
         }
     }
@@ -3348,15 +3413,14 @@ public sealed class BackupService(
     }
 
     private void UpdateSnapshotReferences(
-        string? projectName,
+        int projectId,
         int snapshotId,
         Dictionary<int, int> snapshotRefs)
     {
-        if (projectName != null &&
-            snapshotRefs.TryGetValue(snapshotId, out int remaining) &&
+        if (snapshotRefs.TryGetValue(snapshotId, out int remaining) &&
             remaining <= 1)
         {
-            _repo.DeleteSnapshotsById(projectName, [snapshotId]);
+            _repo.DeleteSnapshotsById(projectId, [snapshotId]);
             snapshotRefs.Remove(snapshotId);
         }
         else if (snapshotRefs.TryGetValue(snapshotId, out int count) && count > 1)

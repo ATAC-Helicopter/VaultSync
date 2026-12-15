@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "项目位置",
+  "Locations.Add": "添加位置",
+  "Locations.Default": "默认",
+  "Locations.Relocate": "更改源文件夹",
+  "Locations.Hint": "移除位置会保留项目、文件和备份历史记录。",
+  "Locations.Error": "请检查路径或重新加载设置后重试。",
   "Recovery.Wizard.AdvancedFolder": "高级：已知映像文件夹",
   "Recovery.Wizard.RefreshImages": "刷新映像",
   "Recovery.Wizard.ImagesHelp": "请选择恢复副本。选择后将验证其内容。",

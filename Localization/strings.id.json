@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Lokasi proyek",
+  "Locations.Add": "Tambah lokasi",
+  "Locations.Default": "Bawaan",
+  "Locations.Relocate": "Ubah folder sumber",
+  "Locations.Hint": "Menghapus lokasi tetap menyimpan proyek, berkas, dan riwayat cadangan.",
+  "Locations.Error": "Periksa jalur atau muat ulang pengaturan dan coba lagi.",
   "Recovery.Wizard.AdvancedFolder": "Lanjutan: folder citra yang diketahui",
   "Recovery.Wizard.RefreshImages": "Segarkan citra",
   "Recovery.Wizard.ImagesHelp": "Pilih salinan pemulihan. Isinya akan diverifikasi setelah dipilih.",

@@ -189,6 +189,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             enableCheckpointedRetry: true));
 
         Assert.True(faultInjected);
+        Assert.Empty(repo.GetSnapshotsForProject(project.Id));
         Assert.Contains("could not read required source file", error.Message, StringComparison.Ordinal);
         Assert.Empty(repo.GetBackupsForProject(project.Id));
 

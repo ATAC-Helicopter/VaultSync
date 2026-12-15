@@ -85,6 +85,14 @@ public static class Program
                 cfg.AddCommand<VaultSync.CLI.Commands.VersionCommand>("version")
                     .WithDescription("Show version");
 
+                cfg.AddCommand<Commands.RootCommand>("roots")
+                    .WithDescription("Manage project locations: list, check, add, update, enable, disable, set-default, remove");
+                cfg.AddBranch<CommandSettings>("projects", b =>
+                {
+                    b.AddCommand<Commands.DiscoverProjectsCommand>("discover").WithDescription("Scan project locations");
+                    b.AddCommand<Commands.RelocateCommand>("relocate").WithDescription("Preview a new source path or confirm with --yes");
+                });
+
                 // Branches
                 cfg.AddBranch<CommandSettings>("config", b =>
                 {

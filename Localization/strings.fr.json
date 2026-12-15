@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "Emplacements des projets",
+  "Locations.Add": "Ajouter un emplacement",
+  "Locations.Default": "Par défaut",
+  "Locations.Relocate": "Changer de dossier source",
+  "Locations.Hint": "Retirer un emplacement conserve les projets, les fichiers et l’historique des sauvegardes.",
+  "Locations.Error": "Vérifiez les chemins ou rechargez les paramètres puis réessayez.",
   "Recovery.Wizard.AdvancedFolder": "Avancé : dossier d’image connu",
   "Recovery.Wizard.RefreshImages": "Actualiser les images",
   "Recovery.Wizard.ImagesHelp": "Sélectionnez une copie de restauration. Son contenu sera vérifié après la sélection.",

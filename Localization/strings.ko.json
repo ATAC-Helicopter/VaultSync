@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "프로젝트 위치",
+  "Locations.Add": "위치 추가",
+  "Locations.Default": "기본값",
+  "Locations.Relocate": "원본 폴더 변경",
+  "Locations.Hint": "위치를 제거해도 프로젝트, 파일 및 백업 기록은 유지됩니다.",
+  "Locations.Error": "경로를 확인하거나 설정을 다시 불러온 후 다시 시도하세요.",
   "Recovery.Wizard.AdvancedFolder": "고급: 알려진 이미지 폴더",
   "Recovery.Wizard.RefreshImages": "이미지 새로 고침",
   "Recovery.Wizard.ImagesHelp": "복구 사본을 선택하세요. 선택 후 내용이 검증됩니다.",

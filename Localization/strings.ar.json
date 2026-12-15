@@ -1,4 +1,10 @@
 {
+  "Locations.Title": "مواقع المشاريع",
+  "Locations.Add": "إضافة موقع",
+  "Locations.Default": "افتراضي",
+  "Locations.Relocate": "تغيير مجلد المصدر",
+  "Locations.Hint": "تظل المشاريع والملفات وسجل النسخ الاحتياطي محفوظة عند إزالة الموقع.",
+  "Locations.Error": "تحقق من المسارات أو أعد تحميل الإعدادات ثم حاول مجددًا.",
   "Recovery.Wizard.AdvancedFolder": "متقدم: مجلد صورة معروف",
   "Recovery.Wizard.RefreshImages": "تحديث الصور",
   "Recovery.Wizard.ImagesHelp": "حدد نسخة استرداد. سيتم التحقق من محتواها بعد تحديدها.",
