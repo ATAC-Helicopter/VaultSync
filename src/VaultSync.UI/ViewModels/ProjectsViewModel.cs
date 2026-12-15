@@ -812,9 +812,9 @@ public partial class ProjectsViewModel : ViewModelBase
             ShowProjectAvatars = config.Appearance.ShowProjectAvatars;
             OnPropertyChanged(nameof(ShowProjectAvatars));
             RefreshDestinationOptionsInternal(config);
-            var projectItems = await Task.Run(() =>
+            var projectItems = await Task.Run(async () =>
             {
-                var discovered = GetDiscoveredProjects(config, forceDiscovery);
+                var discovered = await GetDiscoveredProjectsAsync(config, forceDiscovery);
                 return BuildProjectItems(config, discovered);
             });
 
@@ -849,11 +849,12 @@ public partial class ProjectsViewModel : ViewModelBase
         }
     }
 
-    private IReadOnlyList<DiscoveredProject> GetDiscoveredProjects(AppConfig config, bool forceDiscovery)
+    private async Task<IReadOnlyList<DiscoveredProject>> GetDiscoveredProjectsAsync(AppConfig config, bool forceDiscovery)
     {
-        var root = ResolveDiscoveryRoot(config);
+        var root = config.ProjectRoots is null ? ResolveDiscoveryRoot(config)
+            : $"{config.ProjectRootsRevision}:{config.ProjectsRoot}";
         var cacheFresh = !forceDiscovery
-            && string.Equals(_cachedDiscoveryRoot, root, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(_cachedDiscoveryRoot, root, StringComparison.Ordinal)
             && (DateTime.UtcNow - _cachedDiscoveryUtc) < DiscoveryCacheTtl;
 
         if (cacheFresh)
@@ -862,7 +863,7 @@ public partial class ProjectsViewModel : ViewModelBase
         IReadOnlyList<DiscoveredProject> discovered;
         try
         {
-            discovered = _discovery.DiscoverAsync(config).GetAwaiter().GetResult();
+            discovered = await _discovery.DiscoverAsync(config);
         }
         catch
         {

@@ -174,7 +174,7 @@ namespace VaultSync.CLI.Commands
 
             if (!string.IsNullOrWhiteSpace(s.OverrideRoot))
             {
-                config.ProjectsRoot = s.OverrideRoot;
+                config = new AppConfig { ProjectsRoot = s.OverrideRoot };
             }
 
             var discovery = new ProjectDiscoveryService();
