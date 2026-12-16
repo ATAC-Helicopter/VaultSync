@@ -41,8 +41,10 @@ public sealed class NativeNestedBindAdmissionTests
         string safe = Directory.CreateDirectory(Path.Combine(temp.Path, "safe")).FullName;
         BackupSafetyService.EnsureSafeBackupRoot(source, safe);
         var backupService = new BackupService(repo);
-        await backupService.RunBackupAsync(project, safe, isAuto: true, useArchiveMode: archive, writeMetadata: false);
+        var committed = await backupService.RunBackupAsync(project, safe, isAuto: true, useArchiveMode: archive, writeMetadata: true);
         var oldBackup = Assert.Single(repo.GetBackupsForProject(project.Id));
+        Assert.True(committed.BackupId > 0);
+        Assert.Equal(committed.BackupId, oldBackup.Id);
         int[] oldSnapshots = repo.GetSnapshotsForProject(project.Id).Select(x => x.Id).Order().ToArray();
         Assert.NotEmpty(oldSnapshots);
         var oldFiles = Directory.GetFiles(safe, "*", SearchOption.AllDirectories)
@@ -61,7 +63,7 @@ public sealed class NativeNestedBindAdmissionTests
         }
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             backupService.RunBackupAsync(project, target, isAuto: true, useArchiveMode: archive,
-                maxSnapshotsToKeep: 1, writeMetadata: false));
+                maxSnapshotsToKeep: 1, writeMetadata: true));
         Assert.Contains("overlap", failure.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(oldBackup.Id, Assert.Single(repo.GetBackupsForProject(project.Id)).Id);
         Assert.Equal(oldSnapshots, repo.GetSnapshotsForProject(project.Id).Select(x => x.Id).Order().ToArray());
