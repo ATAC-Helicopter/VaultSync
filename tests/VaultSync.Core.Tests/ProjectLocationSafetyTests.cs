@@ -47,6 +47,38 @@ public sealed class ProjectLocationSafetyTests
         Assert.False(LinuxProjectMount.Overlaps("/dev/application", "/mnt/other disk/future", mounts));
     }
 
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("/", "")]
+    [InlineData("", "/")]
+    [InlineData("/", "/")]
+    public void BindOverlapIsIndependentOfTrailingSeparators(string sourceSuffix, string destinationSuffix)
+    {
+        var mounts = LinuxProjectMount.Parse([
+            "1 0 8:1 / / rw - ext4 /dev/test rw",
+            @"2 1 8:1 /dev/app/assets /mnt/other\040disk rw - ext4 /dev/test rw"]);
+        string source = "/dev/app" + sourceSuffix;
+        string destination = "/mnt/other disk/future" + destinationSuffix;
+        Assert.True(LinuxProjectMount.Overlaps(source, destination, mounts));
+        Assert.True(LinuxProjectMount.Overlaps(destination, source, mounts));
+        Assert.False(LinuxProjectMount.Overlaps("/dev/application" + sourceSuffix, destination, mounts));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    public void NestedMountsCannotHideOverlapBehindTrailingSeparator(string suffix)
+    {
+        var mounts = LinuxProjectMount.Parse([
+            "1 0 8:1 / / rw - ext4 /dev/test rw",
+            "2 1 8:2 /payload /source/attached rw - ext4 /dev/other rw",
+            "3 1 8:2 /payload /destination rw - ext4 /dev/other rw"]);
+        string source = "/source" + suffix;
+        Assert.True(LinuxProjectMount.Overlaps(source, "/destination/future/", mounts));
+        Assert.True(LinuxProjectMount.Overlaps("/destination/future/", source, mounts));
+        Assert.False(LinuxProjectMount.Overlaps("/source-sibling" + suffix, "/destination/future/", mounts));
+    }
+
     [Fact]
     public void StorageOwnershipSurvivesReopeningAndRejectsAnotherExternalId()
     {
