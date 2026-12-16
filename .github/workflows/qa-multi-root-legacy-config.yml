@@ -1,0 +1,145 @@
+name: Multi-root historical configuration qualification
+on:
+  push:
+    branches: ["qa/multi-root-legacy-config-682c271"]
+    paths: [".github/workflows/qa-multi-root-legacy-config.yml"]
+permissions:
+  contents: read
+jobs:
+  migration:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: v1.8.9
+            sha: ce0f7dbd1c674814c9454c110767986d5cc3414c
+          - version: v1.8.10
+            sha: 3582268768bb35477203a6c2ef30e3e5a7df5267
+          - version: v1.8.11
+            sha: 3012f37941de28c19fa9a42061b1630134fa5450
+          - version: v1.9.0-beta.3
+            sha: 7e2ff857cdd0724e48bb45a867254c1ad63e60b2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.sha }}
+          path: historical
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 682c271bf4c9b2b3e5dc017e89f8f2dea8e38381
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: "10.0.405"
+      - name: Historical writer, candidate migration and historical reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C historical rev-parse HEAD)" = "${{ matrix.sha }}"
+          test "$(git -C candidate rev-parse HEAD)" = "682c271bf4c9b2b3e5dc017e89f8f2dea8e38381"
+          mkdir evidence
+          evidence="$(realpath evidence)"
+          root="$(mktemp -d "$RUNNER_TEMP/vs-migration.XXXXXX")"
+          mkdir -p "$root/config" "$root/downgrade" "$root/legacy-source" "$root/new-source" "$root/backup"
+          printf '%s\n' "${{ matrix.version }} ${{ matrix.sha }}" > "$evidence/historical-source.txt"
+          git -C candidate rev-parse HEAD > "$evidence/candidate-source.txt"
+          for checkout in historical candidate; do
+            mkdir "$checkout/qa-config-probe"
+            cat > "$checkout/qa-config-probe/Probe.csproj" <<'EOF'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+            <ItemGroup><ProjectReference Include="../src/VaultSync.Core/VaultSync.Core.csproj" /></ItemGroup>
+          </Project>
+          EOF
+          done
+          cat > historical/qa-config-probe/Program.cs <<'EOF'
+          using VaultSync.Core.Config;
+          var root = args[1];
+          using var scope = AppConfigStore.UseDirectoryForTests(Path.Combine(root,args[2]));
+          if(args[0]=="write")
+          {
+              var cfg = new AppConfig { ProjectsRoot=Path.Combine(root,"legacy-source"), DbPath=Path.Combine(root,"isolated.db"), ResumeLastSession=false, LastView="Projects" };
+              cfg.Backups.EnableAutoBackups=false;
+              cfg.Backups.EnableMetadataSync=false;
+              cfg.Backups.IntervalMinutes=47;
+              cfg.Backups.MaxSnapshotsPerProject=13;
+              cfg.Backups.AutoBackupDisabledProjects=[7,19];
+              cfg.Backups.BackupRoot=Path.Combine(root,"backup");
+              AppConfigStore.Save(cfg);
+          }
+          var loaded=AppConfigStore.Load();
+          if (loaded.ProjectsRoot!=Path.Combine(root,"legacy-source") || loaded.DbPath!=Path.Combine(root,"isolated.db") ||
+              loaded.ResumeLastSession || loaded.LastView!="Projects" || loaded.Backups.EnableAutoBackups ||
+              loaded.Backups.EnableMetadataSync || loaded.Backups.IntervalMinutes!=47 ||
+              loaded.Backups.MaxSnapshotsPerProject!=13 || !loaded.Backups.AutoBackupDisabledProjects.SequenceEqual(new[]{7,19}) ||
+              loaded.Backups.BackupRoot!=Path.Combine(root,"backup"))
+              throw new Exception("Historical configuration fields not preserved.");
+          Console.WriteLine("Historical configuration verified.");
+          EOF
+          cat > candidate/qa-config-probe/Program.cs <<'EOF'
+          using VaultSync.Core.Config;
+          static void Require(bool ok, string what) { if (!ok) throw new Exception(what); }
+          var root=args[0];
+          var evidence=args[1];
+          var configDir=Path.Combine(root,"config");
+          var path=Path.Combine(configDir,"appsettings.json");
+          var original=File.ReadAllBytes(path);
+          using var scope=AppConfigStore.UseDirectoryForTests(configDir);
+          void CheckPolicy(AppConfig cfg) => Require(cfg.DbPath==Path.Combine(root,"isolated.db") &&
+              !cfg.ResumeLastSession && cfg.LastView=="Projects" && !cfg.Backups.EnableAutoBackups &&
+              !cfg.Backups.EnableMetadataSync && cfg.Backups.IntervalMinutes==47 && cfg.Backups.MaxSnapshotsPerProject==13 &&
+              cfg.Backups.AutoBackupDisabledProjects.SequenceEqual(new[]{7,19}) &&
+              cfg.Backups.BackupRoot==Path.Combine(root,"backup"),"Unrelated settings changed");
+          var first=AppConfigStore.Load();
+          CheckPolicy(first);
+          var legacy=first.GetProjectRoots().Single();
+          Require(first.ProjectRoots is null && legacy.Path==Path.Combine(root,"legacy-source"),"Legacy root migration");
+          Require(legacy.Id==AppConfigStore.Load().GetProjectRoots().Single().Id,"Unstable legacy ID");
+          Require(original.SequenceEqual(File.ReadAllBytes(path)),"Read unexpectedly rewrote legacy config");
+          var extra=new ProjectRootConfig { Name="Extra",Path=Path.Combine(root,"new-source"),SortOrder=1 };
+          await AppConfigStore.UpdateProjectRootsAsync([legacy,extra],first.ProjectRootsRevision);
+          var saved=AppConfigStore.Load();
+          CheckPolicy(saved);
+          Require(saved.GetProjectRoots().Select(x=>x.Id).SequenceEqual(new[]{legacy.Id,extra.Id}),"Root IDs/order changed");
+          Require(saved.GetProjectRoots().Single(x=>x.IsDefault).Id==legacy.Id,"Default lost");
+          var archive=Path.Combine(configDir,"appsettings.before-project-roots.json");
+          Require(original.SequenceEqual(File.ReadAllBytes(archive)),"Pre-migration archive changed");
+          var revision=saved.ProjectRootsRevision;
+          async Task<bool> Race(ProjectRootConfig[] rows)
+          {
+              try { await AppConfigStore.UpdateProjectRootsAsync(rows,revision); return true; }
+              catch(InvalidOperationException) { return false; }
+          }
+          var results=await Task.WhenAll(Race([legacy,extra with { Name="A" }]),Race([legacy,extra with { Name="B" }]));
+          Require(results.Count(x=>x)==1,"Concurrent updates were not serialized");
+          var current=AppConfigStore.Load();
+          Require(current.ProjectRootsRevision==revision+1,"Concurrent revision invalid");
+          await AppConfigStore.UpdateProjectRootsAsync([],current.ProjectRootsRevision);
+          AppConfigStore.Save(first);
+          var empty=AppConfigStore.Load();
+          CheckPolicy(empty);
+          Require(empty.ProjectRoots is { Count:0 } && string.IsNullOrEmpty(empty.ProjectsRoot),"Stale save resurrected roots");
+          Require(original.SequenceEqual(File.ReadAllBytes(archive)),"Original archive overwritten");
+          File.Copy(archive,Path.Combine(root,"downgrade","appsettings.json"));
+          File.WriteAllText(Path.Combine(evidence,"acceptance.txt"),"Historical source loaded; stable IDs; two locations; default; concurrent revision rejection; explicit empty survives stale save; original archive byte-identical; unrelated settings preserved.\n");
+          Console.WriteLine("Candidate migration and archive assertions passed.");
+          EOF
+          for checkout in historical candidate; do
+            (cd "$checkout" && dotnet --version | tee "$evidence/$checkout-sdk.txt" && dotnet restore qa-config-probe/Probe.csproj && dotnet build qa-config-probe/Probe.csproj -c Release --no-restore -warnaserror -p:UseSharedCompilation=false -m:1)
+          done
+          (cd historical && dotnet run --project qa-config-probe/Probe.csproj -c Release --no-build -- write "$root" config)
+          sha256sum "$root/config/appsettings.json" > "$evidence/original.sha256"
+          (cd candidate && dotnet run --project qa-config-probe/Probe.csproj -c Release --no-build -- "$root" "$evidence")
+          cmp "$root/config/appsettings.before-project-roots.json" "$root/downgrade/appsettings.json"
+          test "$(sha256sum "$root/downgrade/appsettings.json" | cut -d ' ' -f1)" = "$(cut -d ' ' -f1 "$evidence/original.sha256")"
+          (cd historical && dotnet run --project qa-config-probe/Probe.csproj -c Release --no-build -- read "$root" downgrade)
+          echo "Historical reader successfully loaded byte-identical recovery archive." >> "$evidence/acceptance.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: historical-config-${{ matrix.version }}
+          path: evidence/
