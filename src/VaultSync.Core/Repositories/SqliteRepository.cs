@@ -587,9 +587,20 @@ DELETE FROM sqlite_sequence;";
             {
                 if (identity is null) throw new IOException("Cannot verify project source.");
                 string slug = BackupService.GetProjectBackupFolderName(p.Name);
+                // Linux's fingerprint includes mount topology for availability checks.
+                // Distinct bind aliases may have different topology hashes even
+                // though the device/inode observation is identical. Conservatively
+                // refuse a second registration; do not merge or remap either history.
+                string? physicalPrefix = OperatingSystem.IsLinux()
+                    ? identity[..(identity.LastIndexOf(':') + 1)]
+                    : null;
                 if (c.Query<string>("SELECT name FROM projects", transaction: tx)
                     .Any(n => string.Equals(BackupService.GetProjectBackupFolderName(n), slug, StringComparison.OrdinalIgnoreCase)) ||
-                    c.ExecuteScalar<int>("SELECT count(*) FROM project_sources WHERE identity=@identity", new { identity }, tx) > 0)
+                    c.ExecuteScalar<int>("""
+                        SELECT count(*) FROM project_sources
+                        WHERE identity=@identity OR
+                            (@physicalPrefix IS NOT NULL AND substr(identity,1,length(@physicalPrefix))=@physicalPrefix)
+                        """, new { identity, physicalPrefix }, tx) > 0)
                     throw new InvalidOperationException("The project source or backup folder is already registered.");
             }
             int id = c.ExecuteScalar<int>(
