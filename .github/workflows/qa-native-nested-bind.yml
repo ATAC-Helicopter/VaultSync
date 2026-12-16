@@ -1,0 +1,59 @@
+name: Native nested bind backup admission
+on:
+  push:
+    branches: ["qa/multi-root-native-overlap-b9ef439"]
+    paths: [".github/workflows/qa-native-nested-bind.yml", "qa/NativeNestedBindAdmissionTests.cs"]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b9ef439271d34708b1da752202ea1d9ad42b1ede
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: qualification-harness
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: "10.0.405"
+      - name: Exercise real nested bind admission and retained recovery data
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = b9ef439271d34708b1da752202ea1d9ad42b1ede
+          mkdir evidence
+          git rev-parse HEAD > evidence/source.txt
+          dotnet --version > evidence/sdk.txt
+          cp qualification-harness/qa/NativeNestedBindAdmissionTests.cs tests/VaultSync.Core.Tests/
+          sha256sum tests/VaultSync.Core.Tests/NativeNestedBindAdmissionTests.cs > evidence/fixture.sha256
+          root="$(mktemp -d "$RUNNER_TEMP/vs-native-bind.XXXXXX")"
+          mkdir -p "$root/source/assets" "$root/alias"
+          printf 'VaultSync isolated witness\n' > "$root/source/assets/witness.txt"
+          trap 'if mountpoint -q "$root/alias"; then sudo -n umount "$root/alias"; fi' EXIT
+          sudo -n mount --bind "$root/source/assets" "$root/alias"
+          mountpoint -q "$root/alias"
+          findmnt --mountpoint "$root/alias" > evidence/mount.txt
+          test "$(stat -c '%d:%i' "$root/source/assets")" = "$(stat -c '%d:%i' "$root/alias")"
+          test "$(stat -c '%d:%i' "$root/source")" != "$(stat -c '%d:%i' "$root/alias")"
+          sha256sum "$root/source/assets/witness.txt" "$root/alias/witness.txt" > evidence/witness.txt
+          export VS_NATIVE_SOURCE="$root/source"
+          export VS_NATIVE_ALIAS="$root/alias"
+          dotnet restore tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj -p:NuGetAudit=true -p:NuGetAuditMode=all -warnaserror
+          dotnet test tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj -c Release --no-restore -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false -warnaserror --filter 'FullyQualifiedName~NativeNestedBindAdmissionTests' --logger 'trx;LogFileName=native-bind.trx' --results-directory "$PWD/evidence"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          results=[x for x in ET.parse("evidence/native-bind.trx").getroot().iter() if x.tag.endswith("}UnitTestResult")]
+          assert len(results)==4 and all(x.get("outcome")=="Passed" for x in results)
+          print("Four real nested bind cases passed, including history and artifact preservation.")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: native-nested-bind-evidence
+          path: evidence/
