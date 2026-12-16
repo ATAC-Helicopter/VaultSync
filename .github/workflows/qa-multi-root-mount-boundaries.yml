@@ -1,0 +1,94 @@
+name: Multi-root mount boundary qualification
+on:
+  push:
+    branches: ["qa/multi-root-mount-boundaries-b9ef439"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 340136d412b2caa3226a4f4285a2f9ce15db0e62
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: "10.0.405"
+      - name: Reproduce on test-only baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 340136d412b2caa3226a4f4285a2f9ce15db0e62
+          mkdir evidence
+          git rev-parse HEAD > evidence/source.txt
+          dotnet --version > evidence/sdk.txt
+          dotnet restore tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj -p:NuGetAudit=true -p:NuGetAuditMode=all -warnaserror
+          set +e
+          dotnet test tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj -c Release --no-restore -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false -warnaserror --filter 'FullyQualifiedName~BindOverlapIsIndependentOfTrailingSeparators|FullyQualifiedName~NestedMountsCannotHideOverlapBehindTrailingSeparator' --logger 'trx;LogFileName=baseline.trx' --results-directory "$PWD/evidence"
+          code=$?
+          set -e
+          printf '%s\n' "$code" > evidence/exit.txt
+          test "$code" -eq 1
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          p=pathlib.Path("evidence/baseline.trx")
+          rows=[x for x in ET.parse(p).getroot().iter() if x.tag.endswith("}UnitTestResult")]
+          assert len(rows)==6, len(rows)
+          failed=[x for x in rows if x.get("outcome")=="Failed"]
+          assert len(failed)==3, [(x.get("testName"),x.get("outcome")) for x in rows]
+          assert all("Assert.True" in "".join(x.itertext()) for x in failed)
+          assert sum(x.get("outcome")=="Passed" for x in rows)==3
+          print("Confirmed three boundary assertion failures on unchanged production source.")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: mount-baseline
+          path: evidence/
+  candidate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b9ef439271d34708b1da752202ea1d9ad42b1ede
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: "10.0.405"
+      - name: Build, exercise focused and full Core tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne 'b9ef439271d34708b1da752202ea1d9ad42b1ede') { throw 'Wrong source' }
+          New-Item -ItemType Directory evidence | Out-Null
+          git rev-parse HEAD | Set-Content evidence/source.txt
+          dotnet --version | Set-Content evidence/sdk.txt
+          $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+          $arch | Set-Content evidence/architecture.txt
+          if ('${{ matrix.os }}' -eq 'macos-15' -and $arch -ne 'Arm64') { throw 'Expected native Apple Silicon' }
+          dotnet restore VaultSync.sln -p:NuGetAudit=true -p:NuGetAuditMode=all -warnaserror
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build src/VaultSync.CLI -c Release --no-restore -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false -warnaserror
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj -c Release --no-restore -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false -warnaserror --filter 'FullyQualifiedName~MultiRoot|FullyQualifiedName~ProjectLocation|FullyQualifiedName~BackupSafetyService|FullyQualifiedName~ProjectRootResolver' --logger 'trx;LogFileName=focused.trx' --results-directory "$PWD/evidence"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj -c Release --no-build --logger 'trx;LogFileName=full.trx' --results-directory "$PWD/evidence"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Existing native storage fixture
+        shell: pwsh
+        run: |
+          python3 scripts/qualify_project_locations.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: mount-candidate-${{ matrix.os }}
+          path: evidence/
