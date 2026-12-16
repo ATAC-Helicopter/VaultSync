@@ -1,0 +1,81 @@
+name: Multi-root physical alias registration qualification
+on:
+  push:
+    branches: ["qa/multi-root-alias-registration-e16ccd6"]
+    paths: [".github/workflows/qa-alias-registration.yml", "qa/NativeAliasRegistrationTests.cs"]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: baseline
+            sha: e52bdebf5b15658d7402113939c2adde74cd2683
+          - mode: candidate
+            sha: e16ccd6d3cf5fe4f2b1a4800189af6507cd7b3d4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: qualification-harness
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: "10.0.405"
+      - name: Real alias registration and preserved history
+        shell: bash
+        env:
+          EXACT_SHA: ${{ matrix.sha }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT_SHA"
+          mkdir evidence
+          git rev-parse HEAD > evidence/source.txt
+          dotnet --version > evidence/sdk.txt
+          cp qualification-harness/qa/NativeAliasRegistrationTests.cs tests/VaultSync.Core.Tests/
+          sha256sum tests/VaultSync.Core.Tests/NativeAliasRegistrationTests.cs > evidence/fixture.sha256
+          root="$(mktemp -d "$RUNNER_TEMP/vs-alias.XXXXXX")"
+          mkdir "$root/source" "$root/alias"
+          printf witness > "$root/source/witness.txt"
+          trap 'if mountpoint -q "$root/alias"; then sudo -n umount "$root/alias"; fi' EXIT
+          sudo -n mount --bind "$root/source" "$root/alias"
+          mountpoint -q "$root/alias"
+          findmnt --mountpoint "$root/alias" > evidence/mount.txt
+          test "$(stat -c '%d:%i' "$root/source")" = "$(stat -c '%d:%i' "$root/alias")"
+          export VS_NATIVE_SOURCE="$root/source" VS_NATIVE_ALIAS="$root/alias"
+          dotnet restore tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj -p:NuGetAudit=true -p:NuGetAuditMode=all -warnaserror
+          set +e
+          dotnet test tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj -c Release --no-restore -warnaserror -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false --filter 'FullyQualifiedName~ProjectLocationRegistrationTests|FullyQualifiedName~NativeAliasRegistrationTests' --logger 'trx;LogFileName=registration.trx' --results-directory "$PWD/evidence"
+          code=$?
+          set -e
+          printf '%s\n' "$code" > evidence/exit.txt
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          rows=[x for x in ET.parse("evidence/registration.trx").getroot().iter() if x.tag.endswith("}UnitTestResult")]
+          assert len(rows)==2
+          if os.environ["MODE"]=="baseline":
+              assert pathlib.Path("evidence/exit.txt").read_text().strip()=="1"
+              assert all(x.get("outcome")=="Failed" and "Assert.Throws" in "".join(x.itertext()) for x in rows)
+              print("Both tests reproduced duplicate registration on original code.")
+          else:
+              assert pathlib.Path("evidence/exit.txt").read_text().strip()=="0"
+              assert all(x.get("outcome")=="Passed" for x in rows)
+              print("Both regression and real bind tests passed.")
+          PY
+          if [[ "$MODE" == candidate ]]; then
+            dotnet test tests/VaultSync.Core.Tests/VaultSync.Core.Tests.csproj -c Release --no-build --logger 'trx;LogFileName=full.trx' --results-directory "$PWD/evidence"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: alias-registration-${{ matrix.mode }}
+          path: evidence/
