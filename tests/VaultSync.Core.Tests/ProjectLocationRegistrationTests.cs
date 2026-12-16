@@ -24,7 +24,7 @@ public sealed class ProjectLocationRegistrationTests
         var repo = TestRepository.Create(db);
         int first = repo.RegisterProject(new Project { Name = "First", RootPath = source, Preset = "generic" });
         var registered = repo.GetProjectById(first)!;
-        Assert.Equal(SourceState.Available, SourceAvailabilityService.Inspect(source, null, out string? current));
+        Assert.Equal(SourceState.Available, SourceAvailabilityService.Inspect(source, null, out var current));
         Assert.NotNull(current);
         // Simulate the stored topology changing without changing the underlying
         // directory observation. The live native bind fixture verifies this
