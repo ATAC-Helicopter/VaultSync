@@ -23,8 +23,18 @@ internal sealed record LinuxProjectMount(string Device, string Root, string Poin
     private static string Decode(string path) => path.Replace(@"\040", " ").Replace(@"\011", "\t")
         .Replace(@"\012", "\n").Replace(@"\134", "\\");
 
-    private static bool Contains(string root, string path) =>
-        root == "/" || path == root || path.StartsWith(root + "/", StringComparison.Ordinal);
+    private static bool Contains(string root, string path)
+    {
+        // Mount points and filesystem-relative paths are POSIX paths, even
+        // when the pure topology checks run on another OS. Callers may supply
+        // a trailing separator; it must not hide an equal or nested mount.
+        root = TrimSeparators(root);
+        path = TrimSeparators(path);
+        return root == "/" || path == root || path.StartsWith(root + "/", StringComparison.Ordinal);
+    }
+
+    private static string TrimSeparators(string path) =>
+        path.Length > 1 ? path.TrimEnd('/') : path;
 
     internal static LinuxProjectMount For(string path, LinuxProjectMount[] mounts) =>
         mounts.FirstOrDefault(m => Contains(m.Point, path)) ?? throw new IOException("Missing mount information.");
