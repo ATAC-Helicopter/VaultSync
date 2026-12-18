@@ -50,6 +50,16 @@ Backup folders retain their slug and artifacts. A new `.vaultsync-owner` file re
 
 Track integration and release acceptance in [#939](https://github.com/ATAC-Helicopter/VaultSync/issues/939). The watcher checks periodically and catches up on rebind. Preflight and final checks cannot roll back changes made by an external mirror process during a disconnect. Linux registration refuses a second path when both observations identify the same backing directory through bind aliases. Existing registrations stay linked to their original source and history.
 
+### Integrated Linux candidate, 18 December 2026
+
+A private mount namespace tested the combined implementation with two real
+bind mounts to one disposable source. Discovery returned one candidate. The
+CLI refused a second registration through the alias and kept one project row.
+Both folder and ZIP restore tests passed. Unmounting the registered path blocked
+a snapshot and preserved history. Remounting restored source access and the
+next snapshot matched the original digest. The standalone registration tests
+also exercise the repository guard after a change in mount topology.
+
 ### Native storage evidence, 15 December 2026
 
 [Hosted qualification run 49534263053](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/49534263053) tested commit `69818e30fc34205331c49e94761f722cf18a7721`. Each runner passed both mounted-source recovery tests and 102 focused regression tests with zero skips.
