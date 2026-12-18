@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "captured_at": "2026-12-17T09:42:01Z",
+  "captured_at": "2026-12-18T09:28:47Z",
   "repository": "ATAC-Helicopter/VaultSync",
   "releases": [
     {
@@ -18,7 +18,7 @@
           "name": "VaultSync-1.8.11-linux-arm64.deb",
           "size": 39117210,
           "content_type": "application/x-debian-package",
-          "download_count": 20,
+          "download_count": 21,
           "downloads_delta": 1,
           "created_at": "2026-12-10T11:27:37Z",
           "updated_at": "2026-12-10T11:27:40Z",
@@ -29,7 +29,7 @@
           "name": "VaultSync-1.8.11-linux-arm64.tar.gz",
           "size": 50294367,
           "content_type": "application/x-gtar",
-          "download_count": 23,
+          "download_count": 24,
           "downloads_delta": 1,
           "created_at": "2026-12-10T11:27:37Z",
           "updated_at": "2026-12-10T11:27:40Z",
@@ -40,8 +40,8 @@
           "name": "VaultSync-1.8.11-linux-x64.AppImage",
           "size": 52966592,
           "content_type": "application/vnd.appimage",
-          "download_count": 26,
-          "downloads_delta": 2,
+          "download_count": 27,
+          "downloads_delta": 1,
           "created_at": "2026-12-10T11:27:37Z",
           "updated_at": "2026-12-10T11:27:40Z",
           "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.11/VaultSync-1.8.11-linux-x64.AppImage"
@@ -51,7 +51,7 @@
           "name": "VaultSync-1.8.11-linux-x64.deb",
           "size": 41647734,
           "content_type": "application/x-debian-package",
-          "download_count": 22,
+          "download_count": 23,
           "downloads_delta": 1,
           "created_at": "2026-12-10T11:27:37Z",
           "updated_at": "2026-12-10T11:27:40Z",
@@ -62,7 +62,7 @@
           "name": "VaultSync-1.8.11-linux-x64.tar.gz",
           "size": 52673988,
           "content_type": "application/x-gtar",
-          "download_count": 22,
+          "download_count": 23,
           "downloads_delta": 1,
           "created_at": "2026-12-10T11:27:37Z",
           "updated_at": "2026-12-10T11:27:40Z",
@@ -73,8 +73,8 @@
           "name": "VaultSync-1.8.11-macos-apple-silicon.dmg",
           "size": 55353547,
           "content_type": "application/x-apple-diskimage",
-          "download_count": 34,
-          "downloads_delta": 2,
+          "download_count": 35,
+          "downloads_delta": 1,
           "created_at": "2026-12-10T11:27:40Z",
           "updated_at": "2026-12-10T11:27:43Z",
           "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.11/VaultSync-1.8.11-macos-apple-silicon.dmg"
@@ -84,7 +84,7 @@
           "name": "VaultSync-1.8.11-macos-intel.dmg",
           "size": 58063508,
           "content_type": "application/x-apple-diskimage",
-          "download_count": 22,
+          "download_count": 23,
           "downloads_delta": 1,
           "created_at": "2026-12-10T11:27:40Z",
           "updated_at": "2026-12-10T11:27:43Z",
@@ -216,15 +216,15 @@
           "name": "VaultSync-Setup-1.8.11.exe",
           "size": 66151121,
           "content_type": "application/octet-stream",
-          "download_count": 36,
-          "downloads_delta": 1,
+          "download_count": 38,
+          "downloads_delta": 2,
           "created_at": "2026-12-10T11:27:41Z",
           "updated_at": "2026-12-10T11:27:43Z",
           "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.11/VaultSync-Setup-1.8.11.exe"
         }
       ],
-      "total_downloads": 254,
-      "downloads_delta": 10
+      "total_downloads": 263,
+      "downloads_delta": 9
     },
     {
       "id": 466669213,
@@ -954,7 +954,7 @@
           "name": "VaultSync-Setup-1.8.10.exe",
           "size": 64741264,
           "content_type": "application/octet-stream",
-          "download_count": 121,
+          "download_count": 122,
           "downloads_delta": 1,
           "created_at": "2026-11-15T15:35:29Z",
           "updated_at": "2026-11-15T15:35:49Z",
@@ -972,7 +972,7 @@
           "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.10/VaultSync-Store-1.8.10-x64.msixupload"
         }
       ],
-      "total_downloads": 427,
+      "total_downloads": 428,
       "downloads_delta": 1
     },
     {
@@ -1549,8 +1549,8 @@
           "name": "VaultSync-1.8.6-linux-arm64.deb",
           "size": 38341848,
           "content_type": "application/octet-stream",
-          "download_count": 3,
-          "downloads_delta": 0,
+          "download_count": 5,
+          "downloads_delta": 2,
           "created_at": "2026-08-10T10:57:36Z",
           "updated_at": "2026-08-10T10:59:50Z",
           "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.6/VaultSync-1.8.6-linux-arm64.deb"
@@ -1743,8 +1743,8 @@
           "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.6/VaultSync-Setup-1.8.6.exe"
         }
       ],
-      "total_downloads": 376,
-      "downloads_delta": 0
+      "total_downloads": 378,
+      "downloads_delta": 2
     },
     {
       "id": 363877388,
@@ -7208,8 +7208,8 @@
     }
   ],
   "totals": {
-    "all_assets_downloads": 5458,
-    "all_assets_delta": 11,
+    "all_assets_downloads": 5470,
+    "all_assets_delta": 12,
     "release_count": 58,
     "asset_count": 581
   },
@@ -7217,8 +7217,8 @@
     "latest_stable": {
       "tag_name": "v1.8.11",
       "name": "VaultSync 1.8.11 — Reliability & Maintenance",
-      "total_downloads": 254,
-      "downloads_delta": 10,
+      "total_downloads": 263,
+      "downloads_delta": 9,
       "html_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.8.11"
     },
     "latest_prerelease": {
@@ -7295,6 +7295,19 @@
         "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.6/vaultsync-patch-windows.json"
       },
       {
+        "release_tag": "v1.8.10",
+        "release_name": "VaultSync 1.8.10 — Security & Reliability",
+        "id": 751444412,
+        "name": "VaultSync-Setup-1.8.10.exe",
+        "size": 64741264,
+        "content_type": "application/octet-stream",
+        "download_count": 122,
+        "downloads_delta": 1,
+        "created_at": "2026-11-15T15:35:29Z",
+        "updated_at": "2026-11-15T15:35:49Z",
+        "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.10/VaultSync-Setup-1.8.10.exe"
+      },
+      {
         "release_tag": "v1.8.3",
         "release_name": "VaultSync 1.8.3",
         "id": 479051237,
@@ -7306,19 +7319,6 @@
         "created_at": "2026-07-16T10:30:57Z",
         "updated_at": "2026-07-16T10:31:03Z",
         "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.3/vaultsync-patch-windows.json"
-      },
-      {
-        "release_tag": "v1.8.10",
-        "release_name": "VaultSync 1.8.10 — Security & Reliability",
-        "id": 751444412,
-        "name": "VaultSync-Setup-1.8.10.exe",
-        "size": 64741264,
-        "content_type": "application/octet-stream",
-        "download_count": 121,
-        "downloads_delta": 1,
-        "created_at": "2026-11-15T15:35:29Z",
-        "updated_at": "2026-11-15T15:35:49Z",
-        "browser_download_url": "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v1.8.10/VaultSync-Setup-1.8.10.exe"
       },
       {
         "release_tag": "v1.8.9",
