@@ -23,7 +23,7 @@ Import the repository into SonarQube Cloud and configure these GitHub repository
 - Variable `SONAR_PROJECT_KEY`: SonarQube Cloud project key.
 - Optional variable `SONAR_HOST_URL`: defaults to `https://sonarcloud.io` when omitted.
 
-The workflow is guarded. Missing configuration fails runs in the official repository, including fork PRs without a Sonar token. Unconfigured personal copies may skip analysis; their skipped analysis is not an accepted quality gate.
+The workflow identifies the official repository by its immutable GitHub repository ID, so a rename or transfer preserves the gate. Missing configuration fails official runs, including fork PRs without a Sonar token. Unconfigured personal copies may skip analysis; their skipped analysis is not an accepted quality gate.
 
 ## Workflow
 

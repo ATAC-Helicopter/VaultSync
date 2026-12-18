@@ -55,7 +55,7 @@ jobs:
           # Never treat missing credentials in the official repository as a
           # successful analysis. Fork PRs must use a maintainer-reviewed
           # trusted upstream qualification path; never expose repository secrets.
-          if [[ "$configured" != true && "${{ github.repository }}" == "ATAC-Helicopter/VaultSync" ]]; then
+          if [[ "$configured" != true && "${GITHUB_REPOSITORY_ID}" == "1092825856" ]]; then
             echo "::error::SonarQube configuration missing for official analysis; trusted upstream qualification required."
             exit 1
           fi

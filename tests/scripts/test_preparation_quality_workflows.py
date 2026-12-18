@@ -63,18 +63,21 @@ class PreparationQualityWorkflowTests(unittest.TestCase):
         shell = "\n".join(line[10:] for line in body.split("        run: |\n", 1)[1].splitlines() if line.strip())
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "output"
-            for repo, configured, expected in (
-                ("ATAC-Helicopter/VaultSync", False, 1),
-                ("ATAC-Helicopter/VaultSync", True, 0),
-                ("example/VaultSync", False, 0),
+            for repo, repository_id, configured, expected in (
+                ("ATAC-Helicopter/VaultSync", "1092825856", False, 1),
+                ("ATAC-Helicopter/VaultSync", "1092825856", True, 0),
+                ("FGLabs-dev/VaultSync", "1092825856", False, 1),
+                ("example/VaultSync", "2000000000", False, 0),
+                ("ATAC-Helicopter/VaultSync", "2000000000", False, 0),
             ):
                 with self.subTest(repo=repo, configured=configured):
                     output.write_text("")
-                    env = {**os.environ, "GITHUB_OUTPUT": str(output), "SONAR_TOKEN": "",
+                    env = {**os.environ, "GITHUB_OUTPUT": str(output), "GITHUB_REPOSITORY": repo,
+                           "GITHUB_REPOSITORY_ID": repository_id, "SONAR_TOKEN": "",
                            "SONAR_ORGANIZATION": "", "SONAR_PROJECT_KEY": ""}
                     if configured:
                         env.update(SONAR_TOKEN="test-only", SONAR_ORGANIZATION="test-only", SONAR_PROJECT_KEY="test-only")
-                    result = subprocess.run(["bash", "-ec", shell.replace("${{ github.repository }}", repo)],
+                    result = subprocess.run(["bash", "-ec", shell],
                                             env=env, capture_output=True, text=True)
                     self.assertEqual(expected, result.returncode)
                     if expected:
