@@ -1684,7 +1684,9 @@ no support profile is promoted.
   - Acceptance: path refusal regressions, required Release and exact-head Sonar
     security gate; preserve existing outputs and final release/package gates.
     In progress, started 2026-10-25; no release qualification or Completed date.
-- [ ] `VS-1995` `P1` Show imported file-backup projects in Projects with origin labels.
+- [ ] `VS-1999` `P1` Manage and qualify multiple project roots. Issue #939.
+    - Review PR #935 and its Linux source identity follow-ups #936 and #937. Retain the mounted-source evidence and qualify the integrated candidate before promotion.
+- [x] `VS-1995` `P1` Show imported file-backup projects in Projects with origin labels. Issue #784.
   - Progress: imported projects remain visible without source paths. A local
     persisted import marker distinguishes origin from restore state; cards,
     compact rows and details display a translated label and source availability.

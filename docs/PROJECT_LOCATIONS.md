@@ -48,7 +48,7 @@ Backup folders retain their slug and artifacts. A new `.vaultsync-owner` file re
 
 ## Qualification
 
-The feature branch is for integration testing. A successful local test run does not qualify removable media, SMB, Windows junctions, real Linux bind mounts or mid-transfer disconnects across all engines. The watcher checks periodically and catches up on rebind. Preflight and final checks cannot roll back changes made by an external mirror process during a disconnect.
+Track integration and release acceptance in [#939](https://github.com/ATAC-Helicopter/VaultSync/issues/939). The watcher checks periodically and catches up on rebind. Preflight and final checks cannot roll back changes made by an external mirror process during a disconnect. Linux registration refuses a second path when both observations identify the same backing directory through bind aliases. Existing registrations stay linked to their original source and history.
 
 ### Native storage evidence, 15 December 2026
 

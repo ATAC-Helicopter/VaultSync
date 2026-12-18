@@ -7,12 +7,15 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 
 ## [Unreleased]
 
-**Target version:** `1.9.0-beta.3`. Development work remains subject to its release gates.
+**Target version:** `1.9.0-beta.3`. This section collects changes for the 1.9.0 stable candidate. Build metadata retains the last beta identity until release approval.
+
+### Added
+
+- [VS-1999] Manage multiple discovery folders and explicitly change project sources while preserving registrations and history.
 
 ### Changed
 
-- [Project locations](docs/PROJECT_LOCATIONS.md) support multiple discovery folders, explicit source changes and offline history. Platform qualification is pending.
-- [VS-1998] Record interface stalls and recovery outside the UI thread.
+- [BUG-19062] Load desktop pages when first opened to reduce startup memory and CPU usage.
 - [VS-1998] Prevent revoked diagnostic requests from delaying delivery after renewed consent. (@ameenalqershi)
 - [VS-1980] Restore Sonar coverage reporting with XML-compatible Avalonia helper names (coverage follow-up to #908).
 - [VS-1980] Select the newest stable update by version, including releases published from an exact commit.
@@ -24,7 +27,6 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 
 ### Fixed
 
-- [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
 - [BUG-19059] Recompute deferred backup hashes for changed files before verification.
 - [BUG-19060] Establish missing reference hashes before copying and prevent later source edits from rewriting committed backup references. (@ameenalqershi)
 - [BUG-19062] Stop destination status animations while VaultSync is hidden or minimized and in Linux performance mode. (#938)
@@ -33,6 +35,16 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 
 - [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
 - [VS-1997] Reject ambiguous runtime configuration metadata before release package admission. (@ameenalqershi)
+
+## [1.9.0-beta.3] - 2026-12-02
+
+### Changed
+
+- [VS-1998] Record interface stalls and recovery outside the UI thread.
+
+### Fixed
+
+- [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
 
 ## [1.9.0-beta.2] - 2026-11-26
 
@@ -85,6 +97,22 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 Offline disk recovery has been exercised in an isolated Linux VM. Supported disk
 profiles and release media remain subject to qualification.
 See the [release contract](docs/RELEASE_1.9.0.md) and [development ledger](docs/release-evidence/1.9-changelog-development-ledger-2026-11-18.md).
+
+## [1.8.11] - 2026-12-10
+
+### Changed
+
+- Verify official release assets by tag, asset identity, size and digest.
+- Update desktop, SQLite and CLI dependencies.
+
+### Fixed
+
+- Refresh deferred snapshot hashes when files change.
+- Install AppImage updates persistently for relaunch and login startup.
+
+### Security
+
+- Include the December .NET 10.0.16 runtime security update.
 
 ## [1.8.10] - 2026-11-15
 
@@ -1735,5 +1763,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) and [development ledger](docs/
 [0.4.0]: https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/release-evidence/changelog-history-before-standard-2026-10-04.md#040---2025-10-19
 [0.3.0]: https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/release-evidence/changelog-history-before-standard-2026-10-04.md#030---2025-10-17
 [0.1.0]: https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/release-evidence/changelog-history-before-standard-2026-10-04.md#010---2025-10-15
+[1.9.0-beta.3]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.9.0-beta.3
 [1.9.0-beta.2]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.9.0-beta.2
+[1.8.11]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.8.11
 [1.8.10]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.8.10

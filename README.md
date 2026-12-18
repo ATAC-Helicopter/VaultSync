@@ -204,7 +204,7 @@ The [Microsoft Store listing](https://apps.microsoft.com/detail/9N9HRX4JCLCP) is
 
 ## Get started in minutes
 
-1. **Choose your projects root.** Select the folder containing the projects you want to protect.
+1. **Choose where to discover projects.** In 1.9.0, add one or more folders in **Settings → General → Project locations**. In earlier versions, set **Projects root**.
 2. **Configure a destination.** Use a local disk, external drive, or supported network location.
 3. **Register a project.** Select a preset and any additional exclusions.
 4. **Create your first backup.** Check that the operation completes and a restore point appears.

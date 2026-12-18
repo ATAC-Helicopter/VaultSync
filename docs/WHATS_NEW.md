@@ -2,150 +2,71 @@
 
 ## [1.9.0-beta.3]
 
-- This build keeps future Linux AppImage updates available from the menu and at
-  login. Use the full Beta 3 download when replacing a Beta 2 AppImage started
-  from the old updater’s temporary directory.
+- Linux AppImage updates install in a persistent location used by the app menu
+  and login startup.
 - The UI watchdog records stalls and recovery from a background thread.
-- Offline disk recovery retains the measured Linux ext4 and Windows NTFS
-  profiles. macOS desktop and file backups remain available.
+- Offline recovery retains the measured Linux ext4 and Windows NTFS profiles.
 
-Updates from Beta 2 use patches where the upgrade path qualifies. The stable
-release remains **1.8.10**.
+## [1.9.0]
+
+### Recovery Horizon
+
+Create a verified copy of a supported system disk, then use an independent
+UEFI recovery medium to restore it. The recovery wizard verifies the image,
+shows the selected destination, asks for separate overwrite confirmation,
+and reads the restored bytes back for verification.
+
+The measured system-disk profiles cover GPT/UEFI with 512-byte sectors and
+Linux ext4 or Windows NTFS. The desktop app and file backups remain available
+on Windows, macOS and Linux. Check the
+[support matrix](../release/disk-support-1.9.0.json) before planning a system
+restore.
+
+### Projects across multiple locations
+
+Add and order discovery folders in **Settings → General**. VaultSync keeps
+each registered project's source and history when you remove a folder from
+discovery. Use **Change source folder** to move an existing registration after
+you verify the new folder. If a registered device is unavailable or has been
+replaced, VaultSync blocks source operations until it can verify the source
+or you confirm the replacement. See [Project locations](PROJECT_LOCATIONS.md).
+
+### Backup integrity and everyday use
+
+When verification is enabled, ZIP backups are checked against the snapshot they
+contain. Desktop pages load
+on first use and keep their state when you navigate away. The dashboard has
+simpler storage charts, and Back and Forward remember the pages you visited
+during this session. The tray uses less CPU when the main window is hidden.
+
+### Updating and recovery limits
+
+Use the verified full installer if the updater cannot verify the installed
+version or package layout. See the [release contract](RELEASE_1.9.0.md) for the
+candidate's qualification and the [changelog](../CHANGELOG.md) for the full
+change list.
 
 ## [1.9.0-beta.2]
 
-- Offline recovery adds the measured Windows UEFI/GPT/NTFS profile with
-  512-byte sectors alongside the existing Linux ext4 profile. See the
-  [Windows recovery evidence](release-evidence/1.9-beta2-windows-ntfs-512-loop-2026-11-20.json).
-- ZIP backups use private application staging and are verified against the
-  snapshot recorded with the backup.
-- The Guide keeps one card per step during refresh, and onboarding leaves
-  Recovery and Settings controls accessible.
-
-Patch updates from Beta 1 require qualification for each package and platform.
-The stable release remains **1.8.10**.
+- Offline recovery adds the measured Windows GPT/UEFI NTFS 512-byte profile.
+- ZIP backups use private application staging and are verified against their
+  recorded snapshot.
+- The Guide keeps one card per step during refresh. Guided setup keeps Recovery
+  and Settings controls accessible.
 
 ## [1.9.0-beta.1]
 
-The [staged disk beta program](BETA_PROGRAM_1.9.0.md) keeps the desktop app on
-Windows, macOS and Linux throughout. Only disk cloning/recovery is phased:
-Linux first, then Windows, then macOS. The admitted offline capture console and
-verified recovery-copy bridge are implemented components under native validation;
-no profile or beta is qualified by their unit/staging checks. Original captured
-images stay private. See [capture and access limits](RECOVERY_CAPTURE_1.9.md).
+- The first recovery beta measured offline capture and restore for a Linux
+  GPT/UEFI ext4 512-byte virtual disk.
+- **Disk Recovery** provides an entry point for inspecting recovery images.
+- The desktop app and file backups are available on all three supported desktop
+  platforms. See the [beta program](BETA_PROGRAM_1.9.0.md).
 
-Recovery Horizon is in planning and architecture work. 1.9.0 owns disk capture,
-validation, independent boot media, restore and post-restore validation.
-These capabilities have not shipped. The earlier CLI development cohort has
-been moved to 1.9.5, with discovery/legacy documentation in 1.9.1.
-Current stable is **1.8.10**, published 2026-11-15.
-See [the release contract](RELEASE_1.9.0.md) and [family plan](RELEASE_FAMILY_1.9.md).
+## [1.8.11]
 
-### Simpler storage charts
-
-The development dashboard draws storage summaries directly with Avalonia,
-retaining project colors, sortable legends and their tooltips. This removes the
-separate chart library; the supported dependency baseline also receives patch
-updates. Cross-platform desktop acceptance remains part of the release gates.
-
-### Keep your place while navigating
-
-The 1.9.0 development shell now has Back and Forward buttons beside the page
-title. Use **Alt+Left** and **Alt+Right** to move through this session's visited
-pages. Opening a different page after going back starts a new history branch.
-The history is kept in memory; restarting resumes only your saved last page when
-that setting is enabled. Background backup/restore jobs keep their own lifecycle.
-
-Last-page saves are ordered so rapid navigation cannot leave an older location
-saved for the next startup. History refresh also retains unfinished snapshot
-labels, notes and tags while the same snapshot remains selected. Choosing another
-snapshot loads that snapshot's metadata; unfinished drafts do not survive restart.
-This is an increment on the existing pages, rather than the full four-intent UI
-or working disk recovery. See [verification limits](release-evidence/1.9-navigation-2026-10-09.md).
-
-Image-format, engine/support and shared identity/evidence contracts now have review drafts;
-the proposed disk-support matrix has four candidates and zero qualified profiles.
-Automated evidence checks preserve that distinction; these documents and checks
-do not establish working disk capture or recovery. Changelog
-history and ongoing notes follow Keep a Changelog with automatically checked
-concise entries. See [the October 4 ledger](release-evidence/1.9-work-2026-10-04.md).
-
-The October 5 evidence gate fix rejects recovery runs predating valid retained
-engine approval. See [the current validation record](release-evidence/1.9-work-2026-10-05.md).
-
-The daily development record, including release grouping and dependency reduction,
-is available in [the work ledger](release-evidence/1.9-work-2026-10-03.md).
-
-The October 12 architecture prototype checks explicit recovery dependencies and
-alternatives without treating a missing key, stale observation or circular
-dependency as measured coverage. It has no desktop/CLI integration or disk access;
-see [the review boundary and validation](release-evidence/1.9-dependencies-2026-10-12.md).
-
-The next read-only prototype models shared disk/account failures and shows
-unknown correlation instead of assuming that multiple copies are independent.
-Its conclusions are simulations; historical measurements remain unchanged.
-See [scenario scope and evidence](release-evidence/1.9-failure-scenarios-2026-10-12.md).
-
-A linked prototype batch now checks logical image coverage, combines modeled
-failures and flags ambiguous current observations. Complete map structure does
-not verify payload bytes; scenario conclusions remain simulations.
-See [scope and verification](release-evidence/1.9-contract-batch-2026-10-12.md).
-
-### Compression research
-
-Complete 1.9.0 beta functionality takes priority over this optional research.
-
-Compression research now tests byte-exact numeric context lanes with bounded
-readers and full-cost fallback. Generated counter-heavy data benefits, while
-mature codecs remain stronger on ordinary text. This experiment is outside the
-application and does not change ZIP backups. See
-[research evidence](release-evidence/1.9-compression-structure-2026-10-15.md).
-
-### Disk recovery development
-
-Disk Cloning now has its own desktop page, separate from project Recovery.
-The same navigation entry is available on Windows, macOS and Linux, with image
-selection retained between visits. The current operation remains read-only
-verification through the Linux x64 reader; all-platform cloning and native
-recovery qualification are still open.
-
-Native capture development now sends GPT checks to the isolated reader before
-allocation and after copying. Images are sealed read-only and independently
-checked before publication, with no parser fallback when the reader is missing.
-Disposable-VM tests cover read-only synthetic devices at 512/4096-byte geometry;
-they do not qualify filesystem recovery or an available beta. See
-[the capture boundary and measurements](release-evidence/1.9-capture-inspection-2026-10-23.md).
-
-The image development path can now inspect GPT layout metadata without writes,
-including the backup table and partition boundaries. Synthetic file-based
-capture/reconstruction preserves both the raw bytes and inspected layout.
-This is not an available disk restore workflow; independent boot media, native
-device safety and measured recovery remain release gates. See
-[validation and limits](release-evidence/1.9-gpt-inspection-2026-10-15.md).
-
-The draft file-image path also retains source/layout/tool observations in its
-manifest and refuses changed or falsely described GPT layouts before successful
-reconstruction. These records are not proof of a trusted producer or physical
-destination identity. See [current validation](release-evidence/1.9-image-origin-2026-10-15.md).
-
-Linux recovery development now reads bounded kernel metadata to distinguish
-mounted descendants, stacked devices and ambiguous disk identifiers. The scan
-does not establish that an unmounted-looking disk is safe to overwrite and is
-not yet exposed as a disk recovery workflow. See
-[validation and limits](release-evidence/1.9-linux-block-inventory-2026-10-17.md).
-
-Disk observation also has a separate development worker with bounded requests
-and a deadline. It does not yet provide privileged disk capture or restore in
-the app. See [development limits](DISK_WORKER_1.9.md).
-
-### Optional technical diagnostics
-
-You can opt in to sending bounded technical error/operation reports to FG Labs,
-review exactly what the collector stores and cancel queued sends in Settings.
-Reports use fixed codes and coarse measurements, with no file contents, paths,
-credentials or user/device identifiers. Existing logs and text crash reports are
-not uploaded automatically. Reception requires the configured companion service;
-see [fields, retention and delivery limits](PRODUCT_DIAGNOSTICS.md).
+VaultSync 1.8.11 is a stable maintenance release. It refreshes deferred hashes
+for files that changed, installs Linux AppImage updates in a persistent
+location, and includes the December .NET 10 security update.
 
 ## [1.8.10]
 
