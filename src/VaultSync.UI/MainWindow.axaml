@@ -24,7 +24,7 @@
     <Style Selector="Button.navigation-history:disabled">
       <Setter Property="Opacity" Value="0.35" />
     </Style>
-    <Style Selector="Border.pulse-ring">
+    <Style Selector="Window[IsVisible=True]:not(Window[WindowState=Minimized]):not(.linux-performance) Border.pulse-ring[IsVisible=True]">
       <Setter Property="Opacity" Value="0.6" />
       <Setter Property="Width" Value="8" />
       <Setter Property="Height" Value="8" />
@@ -414,33 +414,69 @@
 
     <Border Grid.Row="1" Grid.Column="1" Padding="16">
       <Grid>
-        <Panel IsVisible="{Binding IsDashboardActive}">
-          <views:DashboardView DataContext="{Binding DashboardViewModel}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsProjectsViewActive}">
-          <views:ProjectsView DataContext="{Binding ProjectsViewModel}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsBackupsViewActive}">
-          <views:BackupsView DataContext="{Binding BackupsViewModel}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsScheduleActive}">
-          <views:ScheduleView DataContext="{Binding ScheduleViewModel}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsHistoryActive}">
-          <views:HistoryView DataContext="{Binding HistoryViewModel}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsRecoveryActive}">
-          <views:RecoveryView DataContext="{Binding RecoveryViewModel}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsDiskCloningActive}">
-          <views:DiskCloningView DataContext="{Binding DiskCloningViewModel}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsGuideActive}">
-          <views:GuideView DataContext="{Binding GuideViewModel}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsSettingsActive}">
-          <ui:SettingsView DataContext="{Binding SettingsViewModel}" />
-        </Panel>
+        <viewsControls:DeferredPage IsVisible="{CompiledBinding IsDashboardActive}">
+          <viewsControls:DeferredPage.PageTemplate>
+            <DataTemplate x:DataType="vm:AppViewModel">
+              <views:DashboardView DataContext="{CompiledBinding DashboardViewModel}" />
+            </DataTemplate>
+          </viewsControls:DeferredPage.PageTemplate>
+        </viewsControls:DeferredPage>
+        <viewsControls:DeferredPage IsVisible="{CompiledBinding IsProjectsViewActive}">
+          <viewsControls:DeferredPage.PageTemplate>
+            <DataTemplate x:DataType="vm:AppViewModel">
+              <views:ProjectsView DataContext="{CompiledBinding ProjectsViewModel}" />
+            </DataTemplate>
+          </viewsControls:DeferredPage.PageTemplate>
+        </viewsControls:DeferredPage>
+        <viewsControls:DeferredPage IsVisible="{CompiledBinding IsBackupsViewActive}">
+          <viewsControls:DeferredPage.PageTemplate>
+            <DataTemplate x:DataType="vm:AppViewModel">
+              <views:BackupsView DataContext="{CompiledBinding BackupsViewModel}" />
+            </DataTemplate>
+          </viewsControls:DeferredPage.PageTemplate>
+        </viewsControls:DeferredPage>
+        <viewsControls:DeferredPage IsVisible="{CompiledBinding IsScheduleActive}">
+          <viewsControls:DeferredPage.PageTemplate>
+            <DataTemplate x:DataType="vm:AppViewModel">
+              <views:ScheduleView DataContext="{CompiledBinding ScheduleViewModel}" />
+            </DataTemplate>
+          </viewsControls:DeferredPage.PageTemplate>
+        </viewsControls:DeferredPage>
+        <viewsControls:DeferredPage IsVisible="{CompiledBinding IsHistoryActive}">
+          <viewsControls:DeferredPage.PageTemplate>
+            <DataTemplate x:DataType="vm:AppViewModel">
+              <views:HistoryView DataContext="{CompiledBinding HistoryViewModel}" />
+            </DataTemplate>
+          </viewsControls:DeferredPage.PageTemplate>
+        </viewsControls:DeferredPage>
+        <viewsControls:DeferredPage IsVisible="{CompiledBinding IsRecoveryActive}">
+          <viewsControls:DeferredPage.PageTemplate>
+            <DataTemplate x:DataType="vm:AppViewModel">
+              <views:RecoveryView DataContext="{CompiledBinding RecoveryViewModel}" />
+            </DataTemplate>
+          </viewsControls:DeferredPage.PageTemplate>
+        </viewsControls:DeferredPage>
+        <viewsControls:DeferredPage IsVisible="{CompiledBinding IsDiskCloningActive}">
+          <viewsControls:DeferredPage.PageTemplate>
+            <DataTemplate x:DataType="vm:AppViewModel">
+              <views:DiskCloningView DataContext="{CompiledBinding DiskCloningViewModel}" />
+            </DataTemplate>
+          </viewsControls:DeferredPage.PageTemplate>
+        </viewsControls:DeferredPage>
+        <viewsControls:DeferredPage IsVisible="{CompiledBinding IsGuideActive}">
+          <viewsControls:DeferredPage.PageTemplate>
+            <DataTemplate x:DataType="vm:AppViewModel">
+              <views:GuideView DataContext="{CompiledBinding GuideViewModel}" />
+            </DataTemplate>
+          </viewsControls:DeferredPage.PageTemplate>
+        </viewsControls:DeferredPage>
+        <viewsControls:DeferredPage IsVisible="{CompiledBinding IsSettingsActive}">
+          <viewsControls:DeferredPage.PageTemplate>
+            <DataTemplate x:DataType="vm:AppViewModel">
+              <ui:SettingsView DataContext="{CompiledBinding SettingsViewModel}" />
+            </DataTemplate>
+          </viewsControls:DeferredPage.PageTemplate>
+        </viewsControls:DeferredPage>
       </Grid>
     </Border>
 

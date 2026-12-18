@@ -27,6 +27,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 - [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
 - [BUG-19059] Recompute deferred backup hashes for changed files before verification.
 - [BUG-19060] Establish missing reference hashes before copying and prevent later source edits from rewriting committed backup references. (@ameenalqershi)
+- [BUG-19062] Stop destination status animations while VaultSync is hidden or minimized and in Linux performance mode. (#938)
 
 ### Security
 
