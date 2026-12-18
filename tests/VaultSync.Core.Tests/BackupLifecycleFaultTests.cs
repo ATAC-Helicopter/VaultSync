@@ -173,9 +173,12 @@ public sealed class BackupLifecycleFaultTests : IDisposable
 
         Assert.Contains("does not exist or is not accessible", error.Message);
         Assert.False(Directory.Exists(backupRoot));
-        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(
-            detachedRoot, BackupService.GetProjectBackupFolderName(project.Name))));
+        string projectDestination = Path.Combine(detachedRoot, BackupService.GetProjectBackupFolderName(project.Name));
+        string marker = Path.Combine(projectDestination, ".vaultsync-owner");
+        Assert.Equal(marker, Assert.Single(Directory.EnumerateFileSystemEntries(projectDestination)));
+        Assert.Equal(repo.GetProjectById(project.Id)!.ExternalId, File.ReadAllText(marker));
         Assert.Empty(repo.GetBackupsForProject(project.Id));
+        Assert.Empty(repo.GetSnapshotsForProject(project.Id));
     }
 
     [Theory]

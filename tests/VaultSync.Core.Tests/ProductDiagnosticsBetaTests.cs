@@ -240,8 +240,11 @@ public sealed class ProductDiagnosticsBetaTests : IDisposable
         else
             Assert.True((await run).Cancelled);
         Assert.Empty(repository.GetBackupsForProject(id));
+        Assert.Empty(repository.GetSnapshotsForProject(id));
         string projectDestination = Path.Combine(destination, BackupService.GetProjectBackupFolderName(project.Name));
-        Assert.Empty(Directory.EnumerateFileSystemEntries(projectDestination));
+        string marker = Path.Combine(projectDestination, ".vaultsync-owner");
+        Assert.Equal(marker, Assert.Single(Directory.EnumerateFileSystemEntries(projectDestination)));
+        Assert.Equal(repository.GetProjectById(id)!.ExternalId, File.ReadAllText(marker));
         using var review = JsonDocument.Parse(beta.Review());
         string?[] outcomes = review.RootElement.EnumerateArray()
             .Where(report => report.GetProperty("operation").GetString() == "backup")
