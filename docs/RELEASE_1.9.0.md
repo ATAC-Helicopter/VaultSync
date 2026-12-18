@@ -45,6 +45,8 @@ protected release identity.
   [support matrix](../release/disk-support-1.9.0.json) records measured virtual
   GPT/UEFI ext4 and NTFS 512-byte profiles. The 4096-byte profiles are candidates,
   and macOS APFS system recovery remains outside the qualified scope.
+- Validate the daily installation-count notice, opt-out and staging receiver
+  before enabling collection. See [Product diagnostics](PRODUCT_DIAGNOSTICS.md).
 - Select the approved release identity and reconcile metadata, changelog and
   What's New before the final release build.
 
@@ -58,7 +60,7 @@ families. macOS APFS system recovery remains in development.
 Carry forward the single-stream fallback for parallel archive I/O failures and
 the updater qualification checks for both official GitHub owners. Archive and
 snapshot verification fixes from #876 and #903 are included in this branch.
-The published stable predecessor remains 1.8.10 until 1.8.11 ships.
+The published stable predecessor is 1.8.11.
 
 ## Beta 1 virtual Linux profile qualification — 2026-11-18
 

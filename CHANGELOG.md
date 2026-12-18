@@ -37,6 +37,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 - [VS-1998] Prevent revoked diagnostic requests from delaying delivery after renewed consent. (@ameenalqershi)
 - [VS-1980] Restore Sonar coverage reporting with XML-compatible Avalonia helper names (coverage follow-up to #908).
 - [VS-1980] Select the newest stable update by version, including releases published from an exact commit.
+- [VS-1898] Retry failed parallel archive uploads in a single stream before publishing a backup.
 - [VS-1909] Refuse Apple APFS partitions in offline Linux capture and raw recovery.
 - [VS-1995] Keep imported project identities separate from unrelated folders with matching names. (@ameenalqershi)
 - [VS-1995] Preserve the selected project when switching between grouped and ungrouped project lists. (@ameenalqershi)
@@ -47,7 +48,6 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 - [BUG-19058] Register the tray icon with the desktop so VaultSync remains accessible when its window is closed.
 - [BUG-19056] Stage ZIP backups in private application storage to avoid system temporary directory quotas.
-- Retry parallel archive transfers in a single stream after an I/O error. A failed retry prevents backup publication.
 - [BUG-19055] Verify ZIP backup contents against the snapshot stored with the backup and surface real integrity failures.
 - [BUG-19054] Show each Guide step once, including after navigation and language changes.
 - [BUG-19053] Choose a language at the start of guided setup and follow floating hints near the relevant controls. (@JustH8Me)

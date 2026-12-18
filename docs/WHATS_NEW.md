@@ -34,8 +34,8 @@ or you confirm the replacement. See [Project locations](PROJECT_LOCATIONS.md).
 ### Backup integrity and everyday use
 
 When verification is enabled, ZIP backups are checked against the snapshot they
-contain. Desktop pages load
-on first use and keep their state when you navigate away. The dashboard has
+contain. Failed parallel archive uploads retry in a single stream before
+publishing a backup. Desktop pages load on first use and keep their state when you navigate away. The dashboard has
 simpler storage charts, and Back and Forward remember the pages you visited
 during this session. The tray uses less CPU when the main window is hidden.
 
@@ -67,28 +67,6 @@ change list.
 VaultSync 1.8.11 is a stable maintenance release. It refreshes deferred hashes
 for files that changed, installs Linux AppImage updates in a persistent
 location, and includes the December .NET 10 security update.
-
-## [1.8.11]
-
-VaultSync 1.8.11 focuses on more reliable backup verification and smoother desktop updates. Existing backups and project settings carry forward.
-
-### More reliable backup verification
-
-- Automatic verification checks a folder or ZIP backup against the snapshot recorded for that backup. A newer snapshot from the same project no longer changes what the verifier expects to find.
-- Changed files get fresh hashes during deferred hashing. Unchanged files can still reuse their previous hashes.
-- Missing or changed content is reported as a verification failure. Automatic byte verification skips encrypted archives, which require a separate check with credentials.
-- If parallel upload of a backup archive encounters an I/O error, VaultSync retries with a single stream. A failed retry leaves the backup incomplete.
-- Previous backups keep their recorded hashes. The change to deferred hashing applies when creating new snapshots.
-
-### Linux AppImage updates
-
-- VaultSync installs the verified AppImage to a persistent location, including when you start the update from a temporary copy.
-- Restart and launch at login use the installed AppImage. Paths with spaces and other special characters are handled when creating the login launcher.
-
-### Update availability and compatibility
-
-- The updater recognizes official releases under both the current GitHub owner and FG Labs. It verifies the release tag, asset name, file size, and SHA-256 digest before installation.
-- The maintenance update refreshes the desktop rendering stack, SQLite integration, CLI dependencies, and Windows platform libraries. VaultSync continues to use .NET 10 LTS and the existing backup formats.
 
 ## [1.8.10]
 
