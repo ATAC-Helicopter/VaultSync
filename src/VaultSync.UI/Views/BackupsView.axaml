@@ -2259,6 +2259,7 @@
                       Command="{Binding CloseVerificationPopupCommand}" />
               <Button Content="{infra:LocalizedString Key=Backups.Verification.Delete}"
                       MinWidth="110"
+                      IsVisible="{Binding CanDeleteVerificationFailedBackup}"
                       Command="{Binding DeleteFailedBackupCommand}" />
             </StackPanel>
           </StackPanel>

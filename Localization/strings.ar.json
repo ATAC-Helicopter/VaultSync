@@ -412,6 +412,8 @@
   "Backups.Summary.YesterdayAverage": "{0} أمس - بمتوسط {1}",
   "Backups.Summary.YesterdayLabel": "أمس",
   "Backups.Verification.Delete": "حذف النسخة الاحتياطية",
+  "Backups.Verification.AccessDenied": "تعذّر على VaultSync قراءة النسخة الاحتياطية للمشروع «{0}». تحقّق من أذونات وجهة النسخ الاحتياطي، ثم أعد التحقّق.",
+  "Backups.Verification.ReferenceUnavailable": "تعذّر على VaultSync التحقّق من النسخة الاحتياطية للمشروع «{0}» بسبب غياب قيم التجزئة الأصلية للتحقّق.",
   "Backups.Verification.FailureMessage": "فشل التحقق من '{0}'. قد تكون النسخة الاحتياطية تالفة أو غير كاملة.",
   "Backups.Verification.Keep": "احتفظ بنسخة احتياطية",
   "Backups.Verification.Policy.Always": "دائمًا",

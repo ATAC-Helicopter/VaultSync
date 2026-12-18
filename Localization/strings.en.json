@@ -388,6 +388,8 @@
   "Backups.Summary.YesterdayAverage": "{0} yesterday - avg {1}",
   "Backups.Summary.YesterdayLabel": "Yesterday",
   "Backups.Verification.Delete": "Delete backup",
+  "Backups.Verification.AccessDenied": "VaultSync could not read the backup for '{0}'. Check permissions for the backup destination, then verify again.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync could not verify the backup for '{0}' because the original verification hashes are missing.",
   "Backups.Verification.FailureMessage": "Verification failed for '{0}'. The backup may be corrupted or incomplete.",
   "Backups.Verification.Keep": "Keep backup",
   "Backups.Verification.Policy.Always": "Always",

@@ -412,6 +412,8 @@
   "Backups.Summary.YesterdayAverage": "{0} wczoraj – średnia {1}",
   "Backups.Summary.YesterdayLabel": "Wczoraj",
   "Backups.Verification.Delete": "Usuń kopię zapasową",
+  "Backups.Verification.AccessDenied": "VaultSync nie mógł odczytać kopii zapasowej projektu „{0}”. Sprawdź uprawnienia miejsca docelowego i ponów weryfikację.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync nie mógł zweryfikować kopii zapasowej projektu „{0}”, ponieważ brakuje oryginalnych sum kontrolnych.",
   "Backups.Verification.FailureMessage": "Weryfikacja dla '{0}' zakończyła się niepowodzeniem. Kopia zapasowa może być uszkodzona lub niekompletna.",
   "Backups.Verification.Keep": "Trzymaj zapas",
   "Backups.Verification.Policy.Always": "Zawsze",

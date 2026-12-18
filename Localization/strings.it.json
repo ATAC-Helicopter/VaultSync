@@ -412,6 +412,8 @@
   "Backups.Summary.YesterdayAverage": "{0} ieri - media {1}",
   "Backups.Summary.YesterdayLabel": "Ieri",
   "Backups.Verification.Delete": "Elimina backup",
+  "Backups.Verification.AccessDenied": "VaultSync non ha potuto leggere il backup di «{0}». Controlla i permessi della destinazione e ripeti la verifica.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync non ha potuto verificare il backup di «{0}» perché mancano gli hash di verifica originali.",
   "Backups.Verification.FailureMessage": "Verifica del backup fallita per '{0}'. Il backup potrebbe essere corrotto o incompleto.",
   "Backups.Verification.Keep": "Mantieni backup",
   "Backups.Verification.Policy.Always": "Sempre",

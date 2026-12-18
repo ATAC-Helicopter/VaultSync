@@ -412,6 +412,8 @@
   "Backups.Summary.YesterdayAverage": "{0}昨日の平均{1}",
   "Backups.Summary.YesterdayLabel": "昨日",
   "Backups.Verification.Delete": "バックアップを削除",
+  "Backups.Verification.AccessDenied": "VaultSync は「{0}」のバックアップを読み取れませんでした。バックアップ先のアクセス権限を確認し、もう一度検証してください。",
+  "Backups.Verification.ReferenceUnavailable": "元の検証用ハッシュがないため、VaultSync は「{0}」のバックアップを検証できませんでした。",
   "Backups.Verification.FailureMessage": "「{0}」の認証に失敗しました。バックアップが破損しているか、不完全である可能性があります。",
   "Backups.Verification.Keep": "バックアップを取っておけ",
   "Backups.Verification.Policy.Always": "いつも",

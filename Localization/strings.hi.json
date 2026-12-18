@@ -412,6 +412,8 @@
   "Backups.Summary.YesterdayAverage": "{0} कल – औसत {1}",
   "Backups.Summary.YesterdayLabel": "कल",
   "Backups.Verification.Delete": "बैकअप हटाएँ",
+  "Backups.Verification.AccessDenied": "VaultSync '{0}' का बैकअप नहीं पढ़ सका। बैकअप गंतव्य की अनुमतियाँ जाँचें और फिर से सत्यापित करें।",
+  "Backups.Verification.ReferenceUnavailable": "मूल सत्यापन हैश उपलब्ध न होने के कारण VaultSync '{0}' का बैकअप सत्यापित नहीं कर सका।",
   "Backups.Verification.FailureMessage": "'{0}' की पुष्टि असफल रही। बैकअप क्षतिग्रस्त या अधूरा हो सकता है।",
   "Backups.Verification.Keep": "बैकअप रखें",
   "Backups.Verification.Policy.Always": "हमेशा",

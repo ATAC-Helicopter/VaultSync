@@ -412,6 +412,8 @@
   "Backups.Summary.YesterdayAverage": "{0} вчера · ср. {1}",
   "Backups.Summary.YesterdayLabel": "Вчера",
   "Backups.Verification.Delete": "Удалить резервную копию",
+  "Backups.Verification.AccessDenied": "VaultSync не удалось прочитать резервную копию проекта «{0}». Проверьте права доступа к месту хранения и повторите проверку.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync не удалось проверить резервную копию проекта «{0}», так как отсутствуют исходные контрольные хеши.",
   "Backups.Verification.FailureMessage": "Проверка резервной копии '{0}' не удалась. Копия может быть повреждена или неполной.",
   "Backups.Verification.Keep": "Оставить резервную копию",
   "Backups.Verification.Policy.Always": "Всегда",

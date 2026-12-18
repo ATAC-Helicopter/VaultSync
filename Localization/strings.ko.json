@@ -412,6 +412,8 @@
   "Backups.Summary.YesterdayAverage": "어제 {0} - 평균 {1}",
   "Backups.Summary.YesterdayLabel": "어제",
   "Backups.Verification.Delete": "백업 삭제",
+  "Backups.Verification.AccessDenied": "VaultSync에서 '{0}'의 백업을 읽을 수 없습니다. 백업 대상의 권한을 확인한 다음 다시 검증하세요.",
+  "Backups.Verification.ReferenceUnavailable": "원본 검증 해시가 없어 VaultSync에서 '{0}'의 백업을 검증할 수 없습니다.",
   "Backups.Verification.FailureMessage": "'{0}' 검증에 실패했습니다. 백업이 손상되었거나 불완전할 수 있습니다.",
   "Backups.Verification.Keep": "백업 준비",
   "Backups.Verification.Policy.Always": "항상",

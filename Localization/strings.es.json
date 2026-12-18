@@ -412,6 +412,8 @@
   "Backups.Summary.YesterdayAverage": "{0} ayer - prom. {1}",
   "Backups.Summary.YesterdayLabel": "Ayer",
   "Backups.Verification.Delete": "Eliminar respaldo",
+  "Backups.Verification.AccessDenied": "VaultSync no pudo leer la copia de seguridad de «{0}». Comprueba los permisos del destino y vuelve a verificarla.",
+  "Backups.Verification.ReferenceUnavailable": "VaultSync no pudo verificar la copia de seguridad de «{0}» porque faltan los hashes originales de verificación.",
   "Backups.Verification.FailureMessage": "La verificación falló para '{0}'. El respaldo puede estar dañado o incompleto.",
   "Backups.Verification.Keep": "Mantener respaldo",
   "Backups.Verification.Policy.Always": "Siempre",
