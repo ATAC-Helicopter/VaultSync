@@ -47,6 +47,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 - [BUG-19058] Register the tray icon with the desktop so VaultSync remains accessible when its window is closed.
 - [BUG-19056] Stage ZIP backups in private application storage to avoid system temporary directory quotas.
+- Retry parallel archive transfers in a single stream after an I/O error. A failed retry prevents backup publication.
 - [BUG-19055] Verify ZIP backup contents against the snapshot stored with the backup and surface real integrity failures.
 - [BUG-19054] Show each Guide step once, including after navigation and language changes.
 - [BUG-19053] Choose a language at the start of guided setup and follow floating hints near the relevant controls. (@JustH8Me)

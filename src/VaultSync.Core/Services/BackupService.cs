@@ -2344,9 +2344,9 @@ public sealed class BackupService(
                         CancellationToken = ct
                     });
                 }
-                catch (TimeoutException ex)
+                catch (Exception ex) when (!ct.IsCancellationRequested && ex is (TimeoutException or IOException))
                 {
-                    Console.WriteLine($"[BackupService] Parallel archive upload stalled: {ex.Message}. Falling back to single stream.");
+                    Console.WriteLine($"[BackupService] Parallel archive upload failed: {ex.Message}. Falling back to single stream.");
                     await UploadSingleWithResumeAsync(2);
                 }
             }

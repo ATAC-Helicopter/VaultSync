@@ -53,6 +53,13 @@ three desktop platforms supported throughout. Linux recovery was measured
 first and Windows followed. Beta 3 shipped with those two measured profile
 families. macOS APFS system recovery remains in development.
 
+## 1.8.11 maintenance backport
+
+Carry forward the single-stream fallback for parallel archive I/O failures and
+the updater qualification checks for both official GitHub owners. Archive and
+snapshot verification fixes from #876 and #903 are included in this branch.
+The published stable predecessor remains 1.8.10 until 1.8.11 ships.
+
 ## Beta 1 virtual Linux profile qualification — 2026-11-18
 
 The same source `e84715a5` built the standalone capture and graphical
