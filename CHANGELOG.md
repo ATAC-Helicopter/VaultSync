@@ -24,6 +24,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 - [VS-1995] Identify imported projects and see whether their source folders are available locally.
 - [VS-1998] Review beta diagnostics privately and opt out of sending them.
 - [VS-1999] Manage multiple discovery folders and explicitly change project sources while preserving registrations and history.
+- [VS-1998] Review the daily installation count notice at startup and turn counting off there or in Advanced settings.
 
 ### Changed
 

@@ -70,6 +70,7 @@ namespace VaultSync.UI.ViewModels
 
         private void RecordBackupThroughput(int backupId, TimeSpan elapsed, bool useArchiveMode)
         {
+            App.InstallationActivity?.MarkActive();
             ProductDiagnostics.Record(DiagnosticOperation.Backup, DiagnosticOutcome.Completed,
                 phase: DiagnosticPhase.Commit, mode: useArchiveMode ? DiagnosticMode.Zip : DiagnosticMode.Folder, duration: elapsed);
             try

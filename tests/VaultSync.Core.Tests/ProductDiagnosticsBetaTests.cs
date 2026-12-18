@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using VaultSync.Core.Models;
 using VaultSync.Core.Services;
+using VaultSync.Core.Tests.TestSupport;
 using Xunit;
 
 namespace VaultSync.Core.Tests;
@@ -205,6 +206,49 @@ public sealed class ProductDiagnosticsBetaTests : IDisposable
         Assert.Equal(8, review.RootElement.GetArrayLength());
         Assert.Equal(4, review.RootElement.EnumerateArray().Count(e => e.GetProperty("outcome").GetString() == "failed"));
         Assert.DoesNotContain("PRIVATE", beta.Review());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancelledBackupProducesACancelledTerminalReportAndLeavesNoPartialBackup(bool duringSnapshot)
+    {
+        using var config = new TestAppConfigScope();
+        using var beta = New(new Receipt());
+        ProductDiagnostics.InitializeForTests(beta, BetaAssembly());
+        string source = Path.Combine(root, "PRIVATE_SOURCE");
+        string destination = Path.Combine(root, "PRIVATE_DESTINATION");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(destination);
+        File.WriteAllText(Path.Combine(source, "file.txt"), "content");
+        var repository = TestRepository.Create(Path.Combine(root, "test.db"));
+        int id = TestRepository.AddProject(repository, "PRIVATE_PROJECT", source);
+        Project project = repository.GetProjectById(id)!;
+        var service = new BackupService(repository);
+
+        int preparations = 0;
+        Task<BackupService.BackupRunResult> run = service.RunBackupAsync(project, destination, isAuto: false, useArchiveMode: true,
+            progressCallback: (_, status, _) =>
+            {
+                if (duringSnapshot ? status == "Preparing backup..." && ++preparations == 2
+                    : status == "Preparing archive backup...")
+                    service.CancelBackup(id);
+            });
+
+        if (duringSnapshot)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        else
+            Assert.True((await run).Cancelled);
+        Assert.Empty(repository.GetBackupsForProject(id));
+        string projectDestination = Path.Combine(destination, BackupService.GetProjectBackupFolderName(project.Name));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(projectDestination));
+        using var review = JsonDocument.Parse(beta.Review());
+        string?[] outcomes = review.RootElement.EnumerateArray()
+            .Where(report => report.GetProperty("operation").GetString() == "backup")
+            .Select(report => report.GetProperty("outcome").GetString())
+            .OrderBy(outcome => outcome, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(new[] { "cancelled", "started" }, outcomes);
     }
 
     [Fact]

@@ -1285,7 +1285,7 @@ no support profile is promoted.
 - [ ] `BUG-19057` `P2` Investigate the Beta 1 UI watchdog reports on macOS ARM64. Issue #878.
 - [ ] `BUG-19058` `P2` Restore tray icon registration on Windows and Linux. Issue #886.
 - [ ] `BUG-19062` `P2` Investigate tray idle CPU and memory on Linux. Issue #938.
-    - Stop destination animations in tray, minimized windows and Linux performance mode. Verify the remaining reported CPU and memory behavior on the installed Wayland AppImage.
+    - Stop hidden destination animations, defer desktop pages until first use and reduce diagnostic wakeups in the tray. Verify the remaining reported CPU and memory behavior on the installed Wayland AppImage.
 - [ ] `BUG-19055` `P1` Verify stored ZIP payloads against their own snapshot after backup. Issue #876.
 - [ ] `BUG-19054` `P2` Render each Guide step once across navigation and language changes. Issue #873.
 - [ ] `BUG-19046` `P0` Avoid duplicate payload scans during offline image verification.
@@ -1714,6 +1714,10 @@ no support profile is promoted.
     retention stays bounded; policy 2 is beta-only on both client and receiver.
     Native Italian disclosure/default sending/disable are observed in isolation.
     See [current policy evidence](docs/release-evidence/1.9-beta-diagnostics-2026-10-20.md).
+  - The separate daily installation count defaults on with a first-run notice,
+    a local opt-out and a UTC-day token,
+    a dedicated receiver, and private aggregate totals. Qualify delivery on the
+    selected beta and staging receiver before enabling collection.
 - [ ] `VS-1996` `P2` Improve compatible ZIP compression and develop an isolated native codec design.
   - Progress (2026-10-13): generated Unity text/meta measurements support targeted
     `Optimal` compression. A bounded LZ77 Python prototype has raw fallback and

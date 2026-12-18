@@ -150,6 +150,34 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(projectBackupRoot, ".vaultsync_resume.json", SearchOption.AllDirectories));
     }
 
+    [Fact]
+    public async Task DestinationRemovedDuringSnapshot_IsNotRecreatedForBackup()
+    {
+        string dbPath = Path.Combine(_tempDir.Path, "vaultsync.db");
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        Project project = CreateProject(repo, encrypted: false);
+        string backupRoot = Path.Combine(_tempDir.Path, "backups");
+        string detachedRoot = Path.Combine(_tempDir.Path, "detached");
+        Directory.CreateDirectory(backupRoot);
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(encrypted: false), dbPath));
+        int preparations = 0;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunBackupAsync(
+            project, backupRoot, isAuto: false, useArchiveMode: true,
+            progressCallback: (_, status, _) =>
+            {
+                if (status == "Preparing backup..." && ++preparations == 2)
+                    Directory.Move(backupRoot, detachedRoot);
+            }));
+
+        Assert.Contains("does not exist or is not accessible", error.Message);
+        Assert.False(Directory.Exists(backupRoot));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(
+            detachedRoot, BackupService.GetProjectBackupFolderName(project.Name))));
+        Assert.Empty(repo.GetBackupsForProject(project.Id));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

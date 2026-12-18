@@ -48,6 +48,7 @@ public partial class App : Application
     public static bool IsCrashing { get; private set; }
 
     public static AppViewModel? AppViewModelInstance { get; private set; }
+    internal static ActiveInstallationReporter? InstallationActivity { get; private set; }
 
     // Keep a reference to the tray/menu-bar icon so it stays alive.
     private TrayIcon? _trayIcon;
@@ -142,13 +143,17 @@ public partial class App : Application
 
     private void InitializeDesktopApplication(IClassicDesktopStyleApplicationLifetime desktop)
     {
-        ProductDiagnostics.Initialize(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VaultSync", "product-diagnostics"), typeof(App).Assembly);
+        string localData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VaultSync");
+        ProductDiagnostics.Initialize(Path.Combine(localData, "product-diagnostics"), typeof(App).Assembly);
+        InstallationActivity = new ActiveInstallationReporter(Path.Combine(localData, "installation-activity"));
         ProductDiagnostics.Record(VaultSync.Core.Models.DiagnosticOperation.Application, VaultSync.Core.Models.DiagnosticOutcome.Started);
         desktop.Exit += (_, _) =>
         {
             if (ProductDiagnostics.IsBeta)
                 ProductDiagnostics.Record(DiagnosticOperation.Application, DiagnosticOutcome.Completed, phase: DiagnosticPhase.Cleanup);
             ProductDiagnostics.Shutdown();
+            InstallationActivity?.Dispose();
+            InstallationActivity = null;
         };
         CrashHandler.RegisterAvalonia();
         WireGlobalExceptionHandlers();
@@ -214,7 +219,8 @@ public partial class App : Application
                 TryShowWhatsNew(desktop);
             if (ProductDiagnostics.IsBeta)
                 ProductDiagnostics.Record(DiagnosticOperation.Application, DiagnosticOutcome.Completed, phase: DiagnosticPhase.Initialize);
-            ProductDiagnosticWindows.ShowConsent(desktop.MainWindow);
+            InstallationActivity?.MarkActive();
+            _ = ProductDiagnosticWindows.ShowStartupNoticesAsync(desktop.MainWindow, InstallationActivity);
         });
         _ = Task.Run(CleanupStaleEncryptedOpenTempFolders, CancellationToken.None);
         _ = HandleInitialActivationArgsAsync(desktop);

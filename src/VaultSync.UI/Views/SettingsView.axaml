@@ -2086,6 +2086,17 @@
                     </WrapPanel>
                   </Grid>
 
+                  <Grid Margin="0,12,0,0" ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0" Spacing="6">
+                      <TextBlock Text="{infra:LocalizedString Key=Activity.Enable}" TextWrapping="Wrap" />
+                      <TextBlock Text="{infra:LocalizedString Key=Activity.Description}" TextWrapping="Wrap" FontSize="11" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" VerticalAlignment="Top"
+                                  AutomationProperties.Name="{infra:LocalizedString Key=Activity.Enable}"
+                                  OnContent="{infra:LocalizedString Key=Common.Yes}" OffContent="{infra:LocalizedString Key=Common.No}"
+                                  IsChecked="{Binding InstallationActivityEnabled, Mode=TwoWay}" />
+                  </Grid>
+
                   <Border Classes="subtle-card"
                           Margin="0,8,0,0"
                           Padding="12"
