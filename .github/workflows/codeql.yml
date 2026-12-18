@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
   push:
     # Release branches are analyzed by their required PR.
-    branches: [ "Dev", "Stable" ]
+    branches: [ "Dev", "Stable", "work/1.9-roadmap-realignment" ]
   pull_request:
-    branches: [ "Dev", "Stable", "release/**" ]
+    branches: [ "Dev", "Stable", "release/**", "work/1.9-roadmap-realignment" ]
   schedule:
     - cron: '31 14 * * 4'
 

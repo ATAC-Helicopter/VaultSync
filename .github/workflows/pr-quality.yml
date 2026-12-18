@@ -2,16 +2,11 @@ name: PR Quality Gates
 
 on:
   pull_request:
-    branches: [ "Dev", "Stable", "release/**" ]
+    branches: [ "Dev", "Stable", "release/**", "work/1.9-roadmap-realignment" ]
   push:
     # Release branches run these gates through their required PR.
-    branches: [ "Dev", "Stable" ]
+    branches: [ "Dev", "Stable", "work/1.9-roadmap-realignment" ]
   workflow_dispatch:
-    inputs:
-      base_sha:
-        description: Optional full base commit for the change comparison
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -36,38 +31,39 @@ jobs:
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-        with:
-          fetch-depth: 2
-
       - name: Detect changed areas
         id: detect
-        env:
-          MANUAL_BASE: ${{ inputs.base_sha }}
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            base="${{ github.event.pull_request.base.sha }}"
-            head="${{ github.event.pull_request.head.sha }}"
-          elif [[ "${{ github.event_name }}" == "push" ]]; then
-            base="${{ github.event.before }}"
-            head="${{ github.sha }}"
-            if [[ "$base" =~ ^0+$ ]]; then
-              base="$(git rev-parse "$head^")"
-            fi
+          # Manual qualification is deliberately complete; it does not infer
+          # scope from the latest commit or a shallow checkout's parent.
+          event="${{ github.event_name }}"
+          if [[ "$event" == "workflow_dispatch" ]]; then
+            git ls-files > changed-files.txt
           else
-            base="${MANUAL_BASE:-$(git rev-parse HEAD^)}"
-            if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::Provide a full base commit SHA."
+            if [[ "$event" == "pull_request" ]]; then
+              base="${{ github.event.pull_request.base.sha }}"
+              head="${{ github.event.pull_request.head.sha }}"
+            elif [[ "$event" == "push" ]]; then
+              base="${{ github.event.before }}"
+              head="${{ github.sha }}"
+            else
+              echo "::error::Unsupported quality gate event: $event"
               exit 1
             fi
-            head="$(git rev-parse HEAD)"
-          fi
 
-          git fetch --no-tags --depth=1 origin "$base" "$head" || true
-          changed="$(git diff --name-only "$base" "$head")"
-          printf '%s\n' "$changed" > changed-files.txt
+            [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+            if [[ "$base" =~ ^0{40}$ ]]; then
+              # First push of a new branch: qualify all tracked areas.
+              git ls-files > changed-files.txt
+            else
+              [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+              git fetch --no-tags --depth=1 origin "$base" "$head"
+              git diff --name-only "$base" "$head" > changed-files.txt
+            fi
+          fi
 
           has_change() {
             local pattern="$1"
