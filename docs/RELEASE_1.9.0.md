@@ -16,9 +16,10 @@ protected release identity.
   See [Project locations](PROJECT_LOCATIONS.md) for native fixture evidence and
   the remaining physical storage tests.
 
-- Reconcile the draft with the published 1.8.11 history. A local merge preview
-  for preparation head `bed4854c` and Stable head `3012f379` reports 13
-  conflicts across release metadata, changelog, workflows, projects and tests.
+- The combined candidate includes the published 1.8.11 history at `3012f379`.
+  Conflict resolution retains the 1.9.0 candidate metadata, project source
+  safeguards, complete release provenance verification and native recovery
+  coverage.
 - Run the required official build, test, security and Sonar checks on the
   reconciled candidate, then obtain protected review. The previous manual
   PR Quality run failed during changed-area detection. See
