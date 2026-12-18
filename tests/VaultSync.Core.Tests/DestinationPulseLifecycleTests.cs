@@ -20,7 +20,7 @@ public sealed class DestinationPulseLifecycleTests
         {
             var pulse = new Border { IsVisible = false };
             pulse.Classes.Add("pulse-ring");
-            var window = new Window { Content = new BackupsView { Content = pulse } };
+            var window = new DestinationPulseTestWindow { Content = new BackupsView { Content = pulse } };
             try
             {
                 window.Show();
@@ -52,4 +52,6 @@ public sealed class DestinationPulseLifecycleTests
             return 0;
         }, CancellationToken.None);
     }
+
+    private sealed class DestinationPulseTestWindow : Window { }
 }
