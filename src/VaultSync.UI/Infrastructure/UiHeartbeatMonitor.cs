@@ -13,17 +13,20 @@ internal sealed class UiHeartbeatMonitor(long startedAt)
     private long _lastSample = startedAt;
     private bool _hangReported;
     private TimeSpan? _recovery;
-    private TimeSpan _lastInterval;
+    private TimeSpan? _sampleInterval;
+    private bool _previousBeatCanSample = true;
 
-    internal void Beat(long? timestamp = null)
+    internal void Beat(long? timestamp = null, bool includeInLatencySamples = true)
     {
         lock (_gate)
         {
             long now = timestamp ?? Stopwatch.GetTimestamp();
-            _lastInterval = Stopwatch.GetElapsedTime(_lastBeat, now);
+            TimeSpan interval = Stopwatch.GetElapsedTime(_lastBeat, now);
+            _sampleInterval = includeInLatencySamples && _previousBeatCanSample ? interval : null;
+            _previousBeatCanSample = includeInLatencySamples;
             _lastBeat = now;
             if (_hangReported)
-                _recovery = _lastInterval;
+                _recovery = interval;
             _hangReported = false;
         }
     }
@@ -43,10 +46,11 @@ internal sealed class UiHeartbeatMonitor(long startedAt)
             }
 
             TimeSpan? sample = null;
-            if (age < HangThreshold && Stopwatch.GetElapsedTime(_lastSample, now) >= SampleInterval)
+            if (_sampleInterval is { } interval && age < HangThreshold &&
+                Stopwatch.GetElapsedTime(_lastSample, now) >= SampleInterval)
             {
                 _lastSample = now;
-                sample = recovery is null ? _lastInterval : null;
+                sample = recovery is null ? interval : null;
             }
 
             return (recovery, sample, hang);

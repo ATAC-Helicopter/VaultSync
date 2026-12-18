@@ -164,7 +164,7 @@ public partial class App : Application
         ConfigureSystemNotifications();
         if (ConfigStore.GetSnapshot().Behavior?.ShowTrayIcon is true)
             CreateTrayIcon(desktop);
-        StartUiWatchdog();
+        StartUiWatchdog(desktop);
     }
 
     private void ConfigureLanguageChanges()
@@ -301,15 +301,25 @@ public partial class App : Application
     }
 
 
-    private static void StartUiWatchdog()
+    private static void StartUiWatchdog(IClassicDesktopStyleApplicationLifetime desktop)
     {
         if (_uiHeartbeatTimer is not null)
             return;
 
         var monitor = new UiHeartbeatMonitor(Stopwatch.GetTimestamp());
-        _uiHeartbeatTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        _uiHeartbeatTimer.Tick += (_, _) => monitor.Beat();
-        _uiHeartbeatTimer.Start();
+        var foregroundInterval = TimeSpan.FromMilliseconds(250);
+        var backgroundInterval = TimeSpan.FromSeconds(1);
+        var timer = new DispatcherTimer { Interval = foregroundInterval };
+        timer.Tick += (_, _) =>
+        {
+            bool visible = desktop.MainWindow is { IsVisible: true, WindowState: not WindowState.Minimized };
+            monitor.Beat(includeInLatencySamples: visible);
+            TimeSpan interval = visible ? foregroundInterval : backgroundInterval;
+            if (timer.Interval != interval)
+                timer.Interval = interval;
+        };
+        _uiHeartbeatTimer = timer;
+        timer.Start();
 
         int checking = 0;
         _uiWatchdogTimer = new Timer(_ =>

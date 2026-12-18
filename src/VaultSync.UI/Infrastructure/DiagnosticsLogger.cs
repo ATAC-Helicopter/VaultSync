@@ -382,7 +382,7 @@ internal static class DiagnosticsLogger
         {
             try
             {
-                WriterSignal.WaitOne(TimeSpan.FromMilliseconds(250));
+                WriterSignal.WaitOne();
                 FlushPendingWrites();
             }
             catch (OperationCanceledException)
