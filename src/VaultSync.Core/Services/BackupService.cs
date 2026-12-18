@@ -885,7 +885,8 @@ public sealed class BackupService(
         });
 
     public Task<BackupRunResult> RunBackupAsync(BackupRunRequest request) =>
-        ProductDiagnostics.TraceBetaAsync(DiagnosticOperation.Backup, () => RunBackupCoreAsync(request));
+        ProductDiagnostics.TraceBetaAsync(DiagnosticOperation.Backup, () => RunBackupCoreAsync(request),
+            isCancelled: static result => result.Cancelled);
 
     [SuppressMessage(
         "Major Code Smell",
@@ -975,21 +976,7 @@ public sealed class BackupService(
 
         // Normalise backup root and ensure it exists (e.g. mounted NAS/share).
         backupRoot = Path.GetFullPath(backupRoot);
-        if (ShouldRejectUnbackedManagedMount(
-                OperatingSystem.IsMacOS(),
-                IsMacManagedMountPath(backupRoot),
-                IsNetworkMountPath(backupRoot)))
-        {
-            throw new InvalidOperationException(
-                $"Backup root '{backupRoot}' is a VaultSync-managed network mount point, but its share is not mounted. " +
-                "The backup was stopped to avoid writing remote backup data onto the local system drive.");
-        }
-        if (!Directory.Exists(backupRoot))
-        {
-            throw new InvalidOperationException(
-                $"Backup root '{backupRoot}' does not exist or is not accessible. " +
-                "Make sure the path exists and any network share is mounted.");
-        }
+        EnsureBackupDestinationAvailable(backupRoot);
 
         // Project-specific backup root: <backupRoot>/project-slug/
         string projectSlug = Slugify(project.Name);
@@ -1018,14 +1005,6 @@ public sealed class BackupService(
 
         // Timestamped folder name: 2025-11-16_15-47-30
         DateTime timestamp = DateTime.UtcNow;
-        string folderName = timestamp.ToString("yyyy-MM-dd_HH-mm-ss");
-        string backupFolder = GetAvailableBackupFolder(projectBackupRoot, folderName);
-        backupFolder = ResolveBackupWritePath(backupRoot, Path.GetRelativePath(backupRoot, backupFolder));
-        Directory.CreateDirectory(backupFolder);
-        WriteMarkerFile(backupFolder, InProgressMarkerFileName, $"started:{DateTime.UtcNow:O}");
-        string backupRootUsed = backupRoot;
-        string backupFolderUsed = backupFolder;
-
         long totalBytes = 0;
 
         int snapshotId;
@@ -1061,8 +1040,7 @@ public sealed class BackupService(
                 outcome is { Added: 0, Modified: 0, Deleted: 0 } &&
                 HasUsableBackupForDestination(project.Id, backupRoot))
             {
-                // No file changes: remove the empty backup folder and snapshot, then skip.
-                DeletePartialBackup(backupFolderUsed);
+                // No file changes: remove the unused snapshot before skipping.
                 _repo.DeleteSnapshotsById(project.Name, [snapshotId]);
                 progressCallback?.Invoke(100, string.Empty, "No changes detected; backup skipped.");
                 return new BackupRunResult(0, true, false);
@@ -1079,16 +1057,21 @@ public sealed class BackupService(
         }
         catch (OperationCanceledException) when (linkedToken.IsCancellationRequested)
         {
-            DeletePartialBackup(backupFolderUsed);
-            RemoveMarkerFile(backupFolderUsed, InProgressMarkerFileName);
             return new BackupRunResult(0, false, true);
         }
-        catch
-        {
-            DeletePartialBackup(backupFolderUsed);
-            RemoveMarkerFile(backupFolderUsed, InProgressMarkerFileName);
-            throw;
-        }
+
+        if (linkedToken.IsCancellationRequested)
+            return new BackupRunResult(0, false, true);
+
+        // The destination can disappear while the snapshot is being prepared.
+        EnsureBackupDestinationAvailable(backupRoot);
+        string folderName = timestamp.ToString("yyyy-MM-dd_HH-mm-ss");
+        string backupFolder = GetAvailableBackupFolder(projectBackupRoot, folderName);
+        backupFolder = ResolveBackupWritePath(backupRoot, Path.GetRelativePath(backupRoot, backupFolder));
+        Directory.CreateDirectory(backupFolder);
+        WriteMarkerFile(backupFolder, InProgressMarkerFileName, $"started:{DateTime.UtcNow:O}");
+        string backupRootUsed = backupRoot;
+        string backupFolderUsed = backupFolder;
 
         Snapshot? snapshot = _repo.GetSnapshotById(snapshotId);
         if (snapshot is not null)
@@ -3042,6 +3025,25 @@ public sealed class BackupService(
                     $"Managed backup could not copy required source file '{relative}'.",
                     ex);
             }
+        }
+    }
+
+    private static void EnsureBackupDestinationAvailable(string backupRoot)
+    {
+        if (ShouldRejectUnbackedManagedMount(
+                OperatingSystem.IsMacOS(),
+                IsMacManagedMountPath(backupRoot),
+                IsNetworkMountPath(backupRoot)))
+        {
+            throw new InvalidOperationException(
+                $"Backup root '{backupRoot}' is a VaultSync-managed network mount point, but its share is not mounted. " +
+                "The backup was stopped to avoid writing remote backup data onto the local system drive.");
+        }
+        if (!Directory.Exists(backupRoot))
+        {
+            throw new InvalidOperationException(
+                $"Backup root '{backupRoot}' does not exist or is not accessible. " +
+                "Make sure the path exists and any network share is mounted.");
         }
     }
 

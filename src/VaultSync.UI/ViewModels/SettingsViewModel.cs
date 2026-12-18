@@ -2276,6 +2276,18 @@ namespace VaultSync.UI
 
         public ICommand DiagnosticPrivacyCommand { get; } = new RelayCommand(_ => ProductDiagnosticWindows.OpenPrivacy());
 
+        public bool InstallationActivityEnabled
+        {
+            get => App.InstallationActivity?.Enabled == true;
+            set
+            {
+                if (value == InstallationActivityEnabled) return;
+                if (App.InstallationActivity?.SetConsent(value) != true)
+                    SaveStatus = L("Diagnostics.SaveFailed", "Could not save your choice. Sending is disabled. Check local storage permissions.");
+                OnPropertyChanged();
+            }
+        }
+
         public ICommand ReviewDiagnosticReportsCommand { get; } = new RelayCommand(_ =>
             ProductDiagnosticWindows.ShowReview((Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow));
 

@@ -9,6 +9,10 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 
 **Target version:** `1.9.0-beta.3`. Development work remains subject to its release gates.
 
+### Added
+
+- [VS-1998] See the daily installation count notice at first startup and turn counting off there or in Advanced settings.
+
 ### Changed
 
 - [VS-1998] Record interface stalls and recovery outside the UI thread.
@@ -27,6 +31,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 - [BUG-19059] Recompute deferred backup hashes for changed files before verification.
 - [BUG-19060] Establish missing reference hashes before copying and prevent later source edits from rewriting committed backup references. (@ameenalqershi)
 - [BUG-19062] Stop destination status animations while VaultSync is hidden or minimized and in Linux performance mode. (#938)
+- [BUG-19062] Load desktop pages when first opened to reduce startup memory and CPU usage. (#938)
 
 ### Security
 
