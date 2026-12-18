@@ -7,14 +7,31 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 
 ## [Unreleased]
 
-**Target version:** `1.9.0-beta.3`. This section collects changes for the 1.9.0 stable candidate. Build metadata retains the last beta identity until release approval.
+**Target version:** `1.9.0-beta.3`. This section consolidates the 1.9.0 stable candidate and changes from [Beta 1][1.9.0-beta.1], [Beta 2][1.9.0-beta.2] and [Beta 3][1.9.0-beta.3]. Build metadata retains the last beta identity until release approval.
+
+See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [development ledger](docs/release-evidence/1.9-changelog-development-ledger-2026-11-18.md) for engineering detail.
 
 ### Added
 
+- [VS-1904] Capture Linux system disks offline and create verified recovery copies while preserving private originals.
+- [VS-1907] Browse recovery images and restore them through a graphical wizard with separate overwrite confirmation and disk read-back.
+- [VS-1909] Qualify offline recovery for measured Linux ext4 and Windows NTFS GPT/UEFI virtual disks with 512-byte sectors.
+- [VS-1910] Open Disk Recovery from the sidebar or Recovery, see which image files are required before verification, and find the offline restore steps.
+- [VS-1910] Prepare a verified image selection in the desktop app for the offline restore wizard.
+- [VS-1906] Write and verify a UEFI recovery USB drive on Linux and Windows x64.
+- [VS-1910] Navigate desktop pages with Back, Forward and keyboard shortcuts.
+- [VS-1813] Search and filter backups, and browse versions at the same location from one row.
+- [VS-1995] Identify imported projects and see whether their source folders are available locally.
+- [VS-1998] Review beta diagnostics privately and opt out of sending them.
 - [VS-1999] Manage multiple discovery folders and explicitly change project sources while preserving registrations and history.
 
 ### Changed
 
+- [VS-1917] Recognize the protective MBR written by Windows Setup when inspecting GPT disks for offline recovery.
+- [VS-1994] Use native Avalonia charts for dashboard storage and backup usage.
+- [VS-1996] Compress Unity scenes, prefabs and metadata more densely using compatible ZIP archives.
+- [VS-1980] Extend updater compatibility to official transferred repository URLs.
+- [VS-1998] Record interface stalls and recovery outside the UI thread.
 - [BUG-19062] Load desktop pages when first opened to reduce startup memory and CPU usage.
 - [VS-1998] Prevent revoked diagnostic requests from delaying delivery after renewed consent. (@ameenalqershi)
 - [VS-1980] Restore Sonar coverage reporting with XML-compatible Avalonia helper names (coverage follow-up to #908).
@@ -24,48 +41,6 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 - [VS-1995] Preserve the selected project when switching between grouped and ungrouped project lists. (@ameenalqershi)
 - [VS-1919] Reject duplicate observation identities across recovery dependency graphs. (@ameenalqershi)
 - [VS-1917] Validate every raw image part binding before consuming payload streams. (@ameenalqershi)
-
-### Fixed
-
-- [BUG-19059] Recompute deferred backup hashes for changed files before verification.
-- [BUG-19060] Establish missing reference hashes before copying and prevent later source edits from rewriting committed backup references. (@ameenalqershi)
-- [BUG-19062] Stop destination status animations while VaultSync is hidden or minimized and in Linux performance mode. (#938)
-
-### Security
-
-- [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
-- [VS-1997] Reject ambiguous runtime configuration metadata before release package admission. (@ameenalqershi)
-
-## [1.9.0-beta.3] - 2026-12-02
-
-### Changed
-
-- [VS-1998] Record interface stalls and recovery outside the UI thread.
-
-### Fixed
-
-- [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
-
-## [1.9.0-beta.2] - 2026-11-26
-
-### Added
-
-- [VS-1904] Capture Linux system disks offline and create verified recovery copies while preserving private originals.
-- [VS-1907] Browse recovery images and restore them through a graphical wizard with separate overwrite confirmation and disk read-back.
-- [VS-1910] Open Disk Recovery from the sidebar or Recovery, see which image files are required before verification, and find the offline restore steps.
-- [VS-1910] Prepare a verified image selection in the desktop app for the offline restore wizard.
-- [VS-1906] Write and verify a UEFI recovery USB drive on Linux and Windows x64.
-- [VS-1910] Navigate desktop pages with Back, Forward and keyboard shortcuts.
-- [VS-1813] Search and filter backups, and browse versions at the same location from one row.
-- [VS-1995] Identify imported projects and see whether their source folders are available locally.
-- [VS-1998] Review beta diagnostics privately and opt out of sending them.
-
-### Changed
-
-- [VS-1917] Recognize the protective MBR written by Windows Setup when inspecting GPT disks for offline recovery.
-- [VS-1994] Use native Avalonia charts for dashboard storage and backup usage.
-- [VS-1996] Compress Unity scenes, prefabs and metadata more densely using compatible ZIP archives.
-- [VS-1980] Extend updater compatibility to official transferred repository URLs.
 
 ### Fixed
 
@@ -88,15 +63,17 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 - [BUG-19014] Preserve unfinished History drafts when refreshing the same selected snapshot.
 - [BUG-19015] Restore the most recently visited page at startup.
 - [BUG-19001] Require explicit authorization before removing projects during unattended execution.
+- [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
+- [BUG-19059] Recompute deferred backup hashes for changed files before verification.
+- [BUG-19060] Establish missing reference hashes before copying and prevent later source edits from rewriting committed backup references. (@ameenalqershi)
+- [BUG-19062] Stop destination status animations while VaultSync is hidden or minimized and in Linux performance mode. (#938)
 
 ### Security
 
 - [VS-1902] Verify release provenance for manifests, packages and updater patches.
 - [VS-1997] Require serviced .NET runtimes and validate every framework included in release packages.
-
-Offline disk recovery has been exercised in an isolated Linux VM. Supported disk
-profiles and release media remain subject to qualification.
-See the [release contract](docs/RELEASE_1.9.0.md) and [development ledger](docs/release-evidence/1.9-changelog-development-ledger-2026-11-18.md).
+- [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
+- [VS-1997] Reject ambiguous runtime configuration metadata before release package admission. (@ameenalqershi)
 
 ## [1.8.11] - 2026-12-10
 
@@ -1718,7 +1695,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) and [development ledger](docs/
 
 - Project initialized, foundational scaffolding set up for CLI + SQLite architecture.
 
-[Unreleased]: https://github.com/ATAC-Helicopter/VaultSync/compare/v1.8.9...work/1.9-roadmap-realignment
+[Unreleased]: https://github.com/ATAC-Helicopter/VaultSync/compare/v1.8.11...work/1.9-roadmap-realignment
 [1.8.9]: https://github.com/ATAC-Helicopter/VaultSync/compare/v1.8.8...v1.8.9
 [1.8.8]: https://github.com/ATAC-Helicopter/VaultSync/compare/v1.8.7...v1.8.8
 [1.8.7]: https://github.com/ATAC-Helicopter/VaultSync/compare/v1.8.6...v1.8.7
@@ -1765,5 +1742,6 @@ See the [release contract](docs/RELEASE_1.9.0.md) and [development ledger](docs/
 [0.1.0]: https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/release-evidence/changelog-history-before-standard-2026-10-04.md#010---2025-10-15
 [1.9.0-beta.3]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.9.0-beta.3
 [1.9.0-beta.2]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.9.0-beta.2
+[1.9.0-beta.1]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.9.0-beta.1
 [1.8.11]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.8.11
 [1.8.10]: https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.8.10
