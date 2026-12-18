@@ -226,7 +226,7 @@
       <Setter Property="Margin" Value="{DynamicResource ProjectIconMargin}" />
     </Style>
 
-    <Style Selector="Border.pulse-ring">
+    <Style Selector="Window[IsVisible=True]:not(Window[WindowState=Minimized]):not(.linux-performance) Border.pulse-ring[IsVisible=True]">
       <Setter Property="Opacity" Value="0.6" />
       <Setter Property="Width" Value="10" />
       <Setter Property="Height" Value="10" />
