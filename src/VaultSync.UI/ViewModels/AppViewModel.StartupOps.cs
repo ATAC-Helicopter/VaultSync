@@ -252,15 +252,6 @@ namespace VaultSync.UI.ViewModels
                 DiagnosticsLogger.Record($"Startup schema ensure failed: {ex.GetType().Name} - {ex.Message}");
             }
 
-            try
-            {
-                ReconcileBlankProjectRootsOnStartup();
-                RecordStartupPhase("project-root-reconciliation-complete");
-            }
-            catch (Exception ex)
-            {
-                DiagnosticsLogger.Record($"Startup project-root reconciliation failed: {ex.GetType().Name} - {ex.Message}");
-            }
 
             try
             {

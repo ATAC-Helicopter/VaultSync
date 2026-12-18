@@ -19,10 +19,11 @@ cross-platform; the maintainer excludes MSStore assets from this beta program.
 | 1.9.0-beta.2 | Windows, macOS, Linux | Windows systems on explicit GPT/UEFI NTFS profiles | Qualified Linux disk scope |
 | 1.9.0-beta.3 | Windows, macOS, Linux | macOS systems after an approved and measured APFS/boot implementation | Qualified Linux and Windows disk scope |
 
-These are intended milestone names, not cut versions, promised dates or existing
-releases. Repairs can require additional beta builds; never move a released tag
-or reuse its version. Beta numbering must remain unique and monotonic. Each
-published release states its exact measured profile list and unresolved limits.
+The table records the original qualification targets. Beta 3 shipped with the
+measured Linux and Windows profiles. The macOS desktop and file-backup features
+shipped, and APFS system recovery stayed outside the measured scope. Repairs can
+require additional beta builds. Each published release records its measured
+profiles and unresolved limits.
 
 ## Beta promotion through Dev — 2026-11-18
 

@@ -8,7 +8,24 @@ namespace VaultSync.Core.Config
     {
         // -------- General --------
 
-        public string? ProjectsRoot { get; set; } = string.Empty;
+        private string? _legacyRoot = string.Empty;
+
+        // A missing list retains legacy discovery. An empty list explicitly disables it.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ProjectRootConfig>? ProjectRoots { get; set; }
+        public long ProjectRootsRevision { get; set; }
+
+        public string? ProjectsRoot
+        {
+            get => ProjectRoots is null ? _legacyRoot :
+                ProjectRoots.FirstOrDefault(r => r is { Enabled: true, IsDefault: true })?.Path ?? string.Empty;
+            set => _legacyRoot = value;
+        }
+
+        public IReadOnlyList<ProjectRootConfig> GetProjectRoots() =>
+            ProjectRoots is not null ? ProjectRootConfig.Validate(ProjectRoots) :
+            string.IsNullOrWhiteSpace(_legacyRoot) ? [] : [ProjectRootConfig.Legacy(_legacyRoot)];
+
         public bool ResumeLastSession { get; set; } = true;
 
         [JsonPropertyName("AutoOpenLastProject")]

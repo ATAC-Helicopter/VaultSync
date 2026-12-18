@@ -35,6 +35,7 @@ namespace VaultSync.CLI.Commands
             var proj = repo.GetProjectByName(s.Name) ?? throw new InvalidOperationException($"Project '{s.Name}' not found.");
             var dest = ConfigHelper.ExpandUserPath(s.Destination);
 
+            using var source = repo.AcquireSource(proj);
             var svc = new SyncService();
 
             if (!s.Quiet)
@@ -161,6 +162,10 @@ namespace VaultSync.CLI.Commands
             RestoreSelection selection = ResolveSelection(repo, s);
             string destination = Path.GetFullPath(ConfigHelper.ExpandUserPath(s.Destination));
             EnsureDestinationIsSafe(selection, destination, s.Clean);
+            BackupSafetyService.EnsureSafeBackupRoot(selection.SourceRoot, destination);
+            bool direct = !string.IsNullOrWhiteSpace(selection.Project.RootPath) &&
+                BackupSafetyService.IsSameOrChildPath(selection.Project.RootPath, destination);
+            using var lease = direct && !s.DryRun ? repo.AcquireSource(selection.Project) : null;
             IReadOnlyList<RestoreCopy> copies = await BuildCopyPlanAsync(
                 selection,
                 destination,
@@ -188,7 +193,7 @@ namespace VaultSync.CLI.Commands
                         $"Snapshot {requestedSnapshot} has no recorded backup for project '{project.Name}'.")
                 : backups.FirstOrDefault()
                     ?? throw new InvalidOperationException($"Project '{project.Name}' has no recorded backups.");
-            Snapshot snapshot = repo.GetSnapshotsForProject(project.Name)
+            Snapshot snapshot = repo.GetSnapshotsForProject(project.Id)
                 .FirstOrDefault(item => item.Id == backup.SnapshotId)
                 ?? throw new InvalidDataException(
                     $"Backup {backup.Id} references missing snapshot {backup.SnapshotId}.");
@@ -219,7 +224,7 @@ namespace VaultSync.CLI.Commands
                 throw new InvalidOperationException("Refusing to restore into the selected backup data.");
             if (clean && BackupSafetyService.IsSameOrChildPath(destination, selection.SourceRoot))
                 throw new InvalidOperationException("Refusing to --clean a destination containing the selected backup data.");
-            if (clean && BackupSafetyService.IsSameOrChildPath(selection.Project.RootPath, destination))
+            if (clean && !string.IsNullOrWhiteSpace(selection.Project.RootPath) && BackupSafetyService.IsSameOrChildPath(selection.Project.RootPath, destination))
                 throw new InvalidOperationException("Refusing to --clean the project root or one of its children.");
         }
 

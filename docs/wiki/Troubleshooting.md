@@ -38,7 +38,7 @@ actions in one place.
 - Low free space warnings mean future backups may fail or trigger retention cleanup earlier.
 
 ## Projects page looks empty
-- Confirm `Projects root` is set if you rely on discovery.
+- Check that the parent folder is enabled under **Settings → General → Project locations** and that its volume is mounted. See [Project locations](../PROJECT_LOCATIONS.md).
 - Even when discovery finds nothing, tracked projects should still appear from the database.
 - If the detail pane shows no selection, pick a project from the left list first.
 

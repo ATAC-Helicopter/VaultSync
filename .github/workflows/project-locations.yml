@@ -1,0 +1,34 @@
+name: Project location qualification
+on:
+  push:
+    branches: [feature/multi-project-roots]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: project-locations-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  storage:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build src/VaultSync.CLI -c Release -warnaserror
+      - name: Native volume, alias and source replacement
+        run: python3 scripts/qualify_project_locations.py
+      - name: Focused regression tests
+        if: success() || failure()
+        run: dotnet test tests/VaultSync.Core.Tests -c Release -m:1 --filter "FullyQualifiedName~MultiRoot|FullyQualifiedName~ProjectLocation|FullyQualifiedName~BackupLifecycleFault|FullyQualifiedName~BackupSafetyService|FullyQualifiedName~ProjectRootResolver|FullyQualifiedName~ImportedProjectPresentation|FullyQualifiedName~CliRestoreCommand"

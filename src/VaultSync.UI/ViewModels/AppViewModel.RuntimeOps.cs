@@ -560,25 +560,20 @@ namespace VaultSync.UI.ViewModels
             Console.WriteLine("[MetadataSync] Manual refresh started.");
             bool refreshNeeded = false;
 
-            if (!string.IsNullOrWhiteSpace(cfg.ProjectsRoot))
+            var locations = await Task.Run(() => ProjectDiscoveryService.DistinctMetadataRoots(cfg).ToArray());
+            foreach (var location in locations)
             {
                 MetadataSyncOptions options = new MetadataSyncOptions(
                     AllowCreateProjects: true,
                     MarkNeedsRestoreOnImport: cfg.Backups.PromptRestoreAfterImport)
                     .WithoutSourceWrites();
-                MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(cfg.ProjectsRoot, options);
-                string label = L("MetadataSync.Review.SourceProjectsRoot", "Projects root");
-                    if (await ConfirmMetadataImportAsync(preview, label))
-                    {
-                    MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(cfg.ProjectsRoot, options);
-                        Console.WriteLine($"[MetadataSync] Manual refresh (projects root) result: {result.Status} (projects={result.ImportedProjects}, snapshots={result.ImportedSnapshots}, backups={result.ImportedBackups}, tombstones={result.AppliedTombstones}).");
-                        _ = Task.Run(() => ApplyRetentionAfterMetadataImport(cfg.ProjectsRoot, result));
-                        refreshNeeded |= result.Status == MetadataSyncStatus.Success &&
-                                         (result.ImportedProjects > 0 ||
-                                          result.ImportedSnapshots > 0 ||
-                                          result.ImportedBackups > 0 ||
-                                      result.AppliedTombstones > 0);
-                }
+                MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(location.Path, options);
+                string label = $"{L("MetadataSync.Review.SourceProjectsRoot", "Projects root")} · {location.Name}";
+                if (!await ConfirmMetadataImportAsync(preview, label)) continue;
+                MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(location.Path, options);
+                refreshNeeded |= result.Status == MetadataSyncStatus.Success &&
+                    (result.ImportedProjects > 0 || result.ImportedSnapshots > 0 ||
+                     result.ImportedBackups > 0 || result.AppliedTombstones > 0);
             }
 
             List<BackupDestination> destinations = GetActiveDestinations(cfg);

@@ -5,11 +5,12 @@ every page, see [Guided tour](Guided-Tour.md).
 
 ![VaultSync onboarding while the Settings page remains interactive](../images/tour/onboarding-click-through.png)
 
-## 1) Set the projects root
+## 1) Set project locations
 
-- Open **Settings**.
-- Set **Projects root** to the folder that contains your project folders.
-- This enables discovery; it does not automatically protect every child.
+- Open **Settings → General** and use **Add location** for each parent folder to scan.
+- In versions before 1.9.0, set **Projects root** instead.
+- Register the projects you want to protect from the discovery results.
+- See [Project locations](../PROJECT_LOCATIONS.md) for ordering and source changes.
 
 ## 2) Choose a destination
 

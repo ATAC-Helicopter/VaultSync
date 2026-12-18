@@ -28,7 +28,7 @@ The onboarding card tracks actual setup state. You can click the app behind it
 and complete each action without skipping the tour.
 
 1. Read the introduction and select **Next**.
-2. Select **Open Settings**, then set **Projects root**.
+2. Select **Open Settings**, then add a discovery location in **General**. Earlier versions use **Projects root**.
 3. Set a **Fallback backup location**, or enable advanced destinations and add
    one active destination.
 4. Open **Projects** and register one project.

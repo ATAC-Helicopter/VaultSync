@@ -86,6 +86,38 @@ public sealed class VerifyServiceTests : IDisposable
             Assert.Equal("hash-mismatch", Assert.Single(result.Failures).Reason);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VerifyStoredBackupAsync_ReportsMissingReferenceSeparatelyFromByteMismatch(bool archive)
+    {
+        VerificationFixture fixture = CreateFixture();
+        string folder = Directory.CreateDirectory(Path.Combine(fixture.Destination, "backup")).FullName;
+        if (archive)
+        {
+            using var zip = ZipFile.Open(Path.Combine(folder, BackupArchiveCryptoService.PlainArchiveFileName), ZipArchiveMode.Create);
+            using var writer = new StreamWriter(zip.CreateEntry("data.txt").Open());
+            writer.Write("data");
+        }
+        else
+        {
+            File.WriteAllText(Path.Combine(folder, "data.txt"), "data");
+        }
+
+        int snapshot = fixture.Repository.CreateSnapshot(fixture.Project.Id, 1, 4);
+        fixture.Repository.InsertFiles(snapshot, [new FileEntry("data.txt", 4, DateTime.UtcNow, "")]);
+        var backup = new Backup { ProjectId = fixture.Project.Id, SnapshotId = snapshot, Path = "backup" };
+
+        VerifyResult result = Assert.IsType<VerifyResult>(
+            await new VerifyService(fixture.Repository, new HashService()).VerifyStoredBackupAsync(backup, fixture.Destination));
+
+        Assert.Equal(0, result.Passed);
+        VerifyMismatch failure = Assert.Single(result.Failures);
+        Assert.Equal(VerifyService.MissingReferenceReason, failure.Reason);
+        Assert.Null(failure.Expected);
+        Assert.NotNull(failure.Actual);
+    }
+
     [Fact]
     public async Task VerifyStoredBackupAsync_TreatsAMatchingSourceNamedDataZipAsARegularFile()
     {
