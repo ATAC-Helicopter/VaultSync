@@ -47,6 +47,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 ### Fixed
 
 - [BUG-19058] Register the tray icon with the desktop so VaultSync remains accessible when its window is closed.
+- [BUG-19063] Keep snapshots running when exclusion rules with multiple wildcards are expensive to match.
 - [BUG-19056] Stage ZIP backups in private application storage to avoid system temporary directory quotas.
 - [BUG-19055] Verify ZIP backup contents against the snapshot stored with the backup and surface real integrity failures.
 - [BUG-19055] Explain denied backup reads and missing verification hashes without offering to delete the backup.

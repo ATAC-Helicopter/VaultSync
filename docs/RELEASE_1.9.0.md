@@ -55,6 +55,35 @@ three desktop platforms supported throughout. Linux recovery was measured
 first and Windows followed. Beta 3 shipped with those two measured profile
 families. macOS APFS system recovery remains in development.
 
+## Beta 3 diagnostic review — 2026-12-20
+
+- [#943](https://github.com/ATAC-Helicopter/VaultSync/issues/943) follows
+  snapshot and backup timeout reports from Beta 3 on Linux x64. Code-site
+  tokens resolved against the published Linux archive identify exclusion
+  matching during snapshot enumeration. A snapshot fixture with a local
+  wildcard rule reproduced the timeout on the baseline and verified that the
+  candidate preserves included and excluded files.
+- The fix uses the non-backtracking matcher for eligible rules with multiple
+  wildcards while preserving the previous syntax and time limit. Oversized
+  legacy rules that exceed the engine's limit retain the original matcher.
+  The focused Linux suite passed 255 tests. A wider run exposed a separate
+  prune CLI test failure involving a closed console writer. The same failure
+  reproduced against the baseline. Final installed-package qualification
+  remains open.
+- Review of the December 11–19 aggregate summaries also identified
+  verification mismatches, backup I/O and invalid-data events, and UI
+  watchdog events. The candidate already differentiates missing verification
+  references from integrity mismatches and retries supported parallel ZIP
+  upload failures in a single stream. Aggregate categories alone cannot
+  establish the cause of those incidents. The tray follow-up remains under
+  [#938](https://github.com/ATAC-Helicopter/VaultSync/issues/938); the earlier
+  macOS watchdog reports are tracked under
+  [#878](https://github.com/ATAC-Helicopter/VaultSync/issues/878).
+- Snapshot completion counts include both lifecycle completion and commit
+  phase events. Backup and snapshot failures can describe the same nested
+  path. Treat [diagnostic summaries](PRODUCT_DIAGNOSTICS.md) as counts of
+  reported events when assessing release readiness.
+
 ## 1.8.11 maintenance backport
 
 Carry forward the single-stream fallback for parallel archive I/O failures and
