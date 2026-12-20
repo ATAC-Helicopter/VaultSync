@@ -2738,6 +2738,10 @@ Use `2.0` only when VaultSync changes the authoritative unit users manage from
 backup/recovery operations to resilience outcomes and that change creates an
 intentional compatibility or migration boundary.
 
+The [incremental modularity proposal](docs/POST_1.9_MODULARITY.md) describes
+measurement and internal boundaries during 1.9, an optional module pilot for
+1.10, and the separate Resilience migration gate.
+
 ### Independent platform maintenance gates (LTS ownership)
 
 These migrations are isolated from the `1.8.8` patch so their runtime,

@@ -259,6 +259,9 @@ satisfy the candidate product contract.
 
 ## `1.10` versus `2.0`
 
+See the [incremental modularity proposal](POST_1.9_MODULARITY.md) for the
+development and delivery sequence behind the compatibility decision.
+
 Use `1.10` when work is compatible and evolutionary:
 
 - more providers, filesystems, image formats, or automation;
