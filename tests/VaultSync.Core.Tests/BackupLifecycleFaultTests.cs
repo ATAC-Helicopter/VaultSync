@@ -150,6 +150,37 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(projectBackupRoot, ".vaultsync_resume.json", SearchOption.AllDirectories));
     }
 
+    [Fact]
+    public async Task DestinationRemovedDuringSnapshot_IsNotRecreatedForBackup()
+    {
+        string dbPath = Path.Combine(_tempDir.Path, "vaultsync.db");
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        Project project = CreateProject(repo, encrypted: false);
+        string backupRoot = Path.Combine(_tempDir.Path, "backups");
+        string detachedRoot = Path.Combine(_tempDir.Path, "detached");
+        Directory.CreateDirectory(backupRoot);
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(encrypted: false), dbPath));
+        int preparations = 0;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.RunBackupAsync(
+            project, backupRoot, isAuto: false, useArchiveMode: true,
+            progressCallback: (_, status, _) =>
+            {
+                if (status == "Preparing backup..." && ++preparations == 2)
+                    Directory.Move(backupRoot, detachedRoot);
+            }));
+
+        Assert.Contains("does not exist or is not accessible", error.Message);
+        Assert.False(Directory.Exists(backupRoot));
+        string projectDestination = Path.Combine(detachedRoot, BackupService.GetProjectBackupFolderName(project.Name));
+        string marker = Path.Combine(projectDestination, ".vaultsync-owner");
+        Assert.Equal(marker, Assert.Single(Directory.EnumerateFileSystemEntries(projectDestination)));
+        Assert.Equal(repo.GetProjectById(project.Id)!.ExternalId, File.ReadAllText(marker));
+        Assert.Empty(repo.GetBackupsForProject(project.Id));
+        Assert.Empty(repo.GetSnapshotsForProject(project.Id));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -189,6 +220,7 @@ public sealed class BackupLifecycleFaultTests : IDisposable
             enableCheckpointedRetry: true));
 
         Assert.True(faultInjected);
+        Assert.Empty(repo.GetSnapshotsForProject(project.Id));
         Assert.Contains("could not read required source file", error.Message, StringComparison.Ordinal);
         Assert.Empty(repo.GetBackupsForProject(project.Id));
 
@@ -412,6 +444,68 @@ public sealed class BackupLifecycleFaultTests : IDisposable
         {
             File.Delete(scanCachePath);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ParallelArchiveIoFailure_FallsBackAndOnlyPublishesVerifiedBytes(bool recoverable)
+    {
+        string dbPath = Path.Combine(_tempDir.Path, "parallel-archive.db");
+        SqliteRepository repo = TestRepository.Create(dbPath);
+        Project project = CreateProject(repo, encrypted: false);
+        byte[] source = RandomNumberGenerator.GetBytes(3 * 1024 * 1024);
+        await File.WriteAllBytesAsync(Path.Combine(project.RootPath, "parallel.png"), source);
+        string backupRoot = Directory.CreateDirectory(Path.Combine(_tempDir.Path, "backups")).FullName;
+        var service = new BackupService(repo, CreateSecretService(),
+            new FixedConfigStore(CreateConfig(encrypted: false), dbPath));
+        int uploadCallbacks = 0;
+
+        Task<BackupService.BackupRunResult> RunBackup() => service.RunBackupAsync(
+            project, backupRoot, isAuto: false, useArchiveMode: true,
+            archiveUploadBufferBytes: 256 * 1024, preferParallelArchiveUpload: true,
+            progressCallback: (_, _, status) =>
+            {
+                if (!status.Contains("Uploading archive", StringComparison.Ordinal))
+                    return;
+
+                if (status.EndsWith("Finalizing", StringComparison.Ordinal) &&
+                    Interlocked.CompareExchange(ref uploadCallbacks, 1, 0) == 0)
+                {
+                    // Simulate a partially corrupted transfer even though the archive was preallocated.
+                    string partial = Assert.Single(Directory.EnumerateFiles(
+                        backupRoot, BackupArchiveCryptoService.PlainArchiveFileName, SearchOption.AllDirectories));
+                    using var stream = new FileStream(partial, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+                    stream.WriteByte(0);
+                    throw new IOException("Injected archive upload I/O failure.");
+                }
+
+                if (Volatile.Read(ref uploadCallbacks) != 0)
+                {
+                    Interlocked.Increment(ref uploadCallbacks);
+                    if (!recoverable)
+                        throw new IOException("Injected persistent archive upload I/O failure.");
+                }
+            });
+
+        if (!recoverable)
+        {
+            await Assert.ThrowsAsync<IOException>(RunBackup);
+            Assert.Empty(repo.GetBackupsForProject(project.Id));
+            Assert.Empty(Directory.EnumerateFiles(backupRoot, ".vaultsync_complete", SearchOption.AllDirectories));
+            Assert.True(uploadCallbacks >= 2);
+            return;
+        }
+
+        BackupService.BackupRunResult result = await RunBackup();
+        Assert.True(uploadCallbacks >= 2);
+        Assert.False(result.Cancelled);
+        Backup backup = Assert.Single(repo.GetBackupsForProject(project.Id));
+        string folder = Path.Combine(backupRoot, backup.Path);
+        Assert.True(File.Exists(Path.Combine(folder, ".vaultsync_complete")));
+        using var archive = ZipFile.OpenRead(Path.Combine(folder, BackupArchiveCryptoService.PlainArchiveFileName));
+        using var stream = archive.GetEntry("parallel.png")!.Open();
+        Assert.Equal(SHA256.HashData(source), await SHA256.HashDataAsync(stream));
     }
 
     private Project CreateProject(SqliteRepository repo, bool encrypted)

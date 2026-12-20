@@ -1,20 +1,95 @@
 # VaultSync 1.9.0 — Disk and Bootable Recovery Foundation
 
-Planning release; current stable is 1.8.10. Stable target: 2027-03-26.
-Active development branch: `work/1.9-roadmap-realignment`. Draft
-[#736](https://github.com/ATAC-Helicopter/VaultSync/pull/736) retains the
-release review. Beta 1 uses a separate promotion PR into `Dev`.
-Protected release identity: `release/1.9.0`; its older ref is not the assembled
-working tree. Promotion to `Stable` uses reviewed merge commits.
-The Debian GPT/UEFI/ext4 512-byte virtual profile has measured recovery
-qualification. Signed release assets and cross-platform update qualification
-remain open.
+As of 2026-12-18, the published stable release is 1.8.11 and the latest
+prerelease is 1.9.0-beta.3. The 1.9.0 stable planning target remains 2027-03-26.
+The development branch is `work/1.9-roadmap-realignment`, with draft
+[#736](https://github.com/ATAC-Helicopter/VaultSync/pull/736) targeting
+`Stable`. Beta promotions use `Dev`. The branch `release/1.9.0` is the
+protected release identity.
+
+## Stable release gates — 2026-12-18
+
+- Review and qualify the combined multi-project-root candidate under
+  [#939](https://github.com/ATAC-Helicopter/VaultSync/issues/939).
+  [#935](https://github.com/ATAC-Helicopter/VaultSync/pull/935) owns integration.
+  Its Linux follow-ups cover mount boundaries and duplicate physical sources.
+  See [Project locations](PROJECT_LOCATIONS.md) for native fixture evidence and
+  the remaining physical storage tests.
+
+- The combined candidate includes the published 1.8.11 history at `3012f379`.
+  Conflict resolution retains the 1.9.0 candidate metadata, project source
+  safeguards, complete release provenance verification and native recovery
+  coverage.
+- Run the required official build, test, security and Sonar checks on the
+  reconciled candidate, then obtain protected review. The previous manual
+  PR Quality run failed during changed-area detection. See
+  [#932](https://github.com/ATAC-Helicopter/VaultSync/issues/932).
+- Retest [#938](https://github.com/ATAC-Helicopter/VaultSync/issues/938) on the
+  installed Wayland AppImage with a representative configuration and sustained
+  tray measurements. In isolated KWin/Wayland with eight disposable local
+  destinations, 12-second samples moved from 6.25% to 0.75% of one logical CPU
+  in the tray, and from 6.42% to 0.75% after three reopening and hiding cycles.
+  PSS was about 280 MiB initially and 289 MiB after the cycles in both builds.
+  The window lifecycle regression test covers the destination animation fix.
+  The Release-build follow-up defers desktop pages until first use and reduces
+  diagnostics wakeups in the tray. On the same fixture, startup used 2.49 CPU
+  seconds instead of 2.99. The 12-second tray sample used 0.33% of one logical
+  CPU instead of 0.67%, with 266 MiB PSS instead of 284 MiB at sample end.
+  A separate heap snapshot after three reopening and hiding cycles measured
+  about 27 MiB of managed objects with deferred pages instead of 46 MiB.
+  The higher PSS reported for the installed AppImage remains to be reproduced.
+- Qualify installed desktop backup, restore, update from 1.8.11 and rollback
+  with final Windows, macOS and Linux packages. Verify manifests, digests,
+  SBOMs and provenance against those exact package bytes.
+- Qualify final recovery media for the advertised disk profiles. The
+  [support matrix](../release/disk-support-1.9.0.json) records measured virtual
+  GPT/UEFI ext4 and NTFS 512-byte profiles. The 4096-byte profiles are candidates,
+  and macOS APFS system recovery remains outside the qualified scope.
+- Validate the daily installation-count notice, opt-out and staging receiver
+  before enabling collection. See [Product diagnostics](PRODUCT_DIAGNOSTICS.md).
+- Select the approved release identity and reconcile metadata, changelog and
+  What's New before the final release build.
 
 The maintainer's [2026-11-05 beta program](BETA_PROGRAM_1.9.0.md) keeps all
-three desktop platforms supported throughout. Only disk cloning and recovery
-are staged: beta 1 Linux, beta 2 adds Windows, beta 3 adds macOS. This supersedes
-older all-disk-platforms-in-beta-1 statements below, without waiving complete
-installed Linux workflows, qualified profiles or shared release gates.
+three desktop platforms supported throughout. Linux recovery was measured
+first and Windows followed. Beta 3 shipped with those two measured profile
+families. macOS APFS system recovery remains in development.
+
+## Beta 3 diagnostic review — 2026-12-20
+
+- [#943](https://github.com/ATAC-Helicopter/VaultSync/issues/943) follows
+  snapshot and backup timeout reports from Beta 3 on Linux x64. Code-site
+  tokens resolved against the published Linux archive identify exclusion
+  matching during snapshot enumeration. A snapshot fixture with a local
+  wildcard rule reproduced the timeout on the baseline and verified that the
+  candidate preserves included and excluded files.
+- The fix uses the non-backtracking matcher for eligible rules with multiple
+  wildcards while preserving the previous syntax and time limit. Oversized
+  legacy rules that exceed the engine's limit retain the original matcher.
+  The focused Linux suite passed 255 tests. A wider run exposed a separate
+  prune CLI test failure involving a closed console writer. The same failure
+  reproduced against the baseline. Final installed-package qualification
+  remains open.
+- Review of the December 11–19 aggregate summaries also identified
+  verification mismatches, backup I/O and invalid-data events, and UI
+  watchdog events. The candidate already differentiates missing verification
+  references from integrity mismatches and retries supported parallel ZIP
+  upload failures in a single stream. Aggregate categories alone cannot
+  establish the cause of those incidents. The tray follow-up remains under
+  [#938](https://github.com/ATAC-Helicopter/VaultSync/issues/938); the earlier
+  macOS watchdog reports are tracked under
+  [#878](https://github.com/ATAC-Helicopter/VaultSync/issues/878).
+- Snapshot completion counts include both lifecycle completion and commit
+  phase events. Backup and snapshot failures can describe the same nested
+  path. Treat [diagnostic summaries](PRODUCT_DIAGNOSTICS.md) as counts of
+  reported events when assessing release readiness.
+
+## 1.8.11 maintenance backport
+
+Carry forward the single-stream fallback for parallel archive I/O failures and
+the updater qualification checks for both official GitHub owners. Archive and
+snapshot verification fixes from #876 and #903 are included in this branch.
+The published stable predecessor is 1.8.11.
 
 ## Beta 1 virtual Linux profile qualification — 2026-11-18
 

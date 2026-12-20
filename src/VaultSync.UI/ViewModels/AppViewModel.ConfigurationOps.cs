@@ -1109,12 +1109,6 @@ namespace VaultSync.UI.ViewModels
 
             int projectId = project.ProjectId;
             if (projectId <= 0)
-            {
-                Project? dbProject = _repo.GetProjectByName(project.Name);
-                projectId = dbProject?.Id ?? 0;
-            }
-
-            if (projectId <= 0)
                 return;
 
             _ = _projectEncryptionEnrollmentService.EditProjectEncryptionSecretAsync(projectId);

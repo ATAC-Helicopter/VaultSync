@@ -724,9 +724,12 @@ namespace VaultSync.UI.ViewModels
                 if (SetProperty(ref _verificationFailedBackupId, value))
                 {
                     OnPropertyChanged(nameof(VerificationFailedBackupId));
+                    OnPropertyChanged(nameof(CanDeleteVerificationFailedBackup));
                 }
             }
         }
+
+        public bool CanDeleteVerificationFailedBackup => !string.IsNullOrWhiteSpace(VerificationFailedBackupId);
 
         public bool IsDiffPreviewOpen
         {
@@ -3716,10 +3719,10 @@ namespace VaultSync.UI.ViewModels
         /// <summary>
         /// Opens the verification failure popup for a specific backup.
         /// </summary>
-        public void ShowVerificationFailure(string backupId, string projectName)
+        public void ShowVerificationFailure(string? backupId, string projectName, string? message = null)
         {
             VerificationFailedBackupId = backupId;
-            VerificationPopupMessage = string.Format(
+            VerificationPopupMessage = message ?? string.Format(
                 CultureInfo.CurrentCulture,
                 L(
                     "Backups.Verification.FailedForProject",

@@ -260,7 +260,8 @@ namespace VaultSync.UI.ViewModels
                     {
                         using (RuntimeTiming.Measure("Deferred startup metadata root import"))
                         {
-                            TryImportMetadataFromRoot(cfg.ProjectsRoot ?? string.Empty);
+                            foreach (var location in ProjectDiscoveryService.DistinctMetadataRoots(cfg))
+                                TryImportMetadataFromRoot(location.Path);
                         }
                         RecordStartupPhase("metadata-import-queued");
                     }

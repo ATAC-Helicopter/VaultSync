@@ -22,9 +22,9 @@
     "stableBranch": "Stable"
   },
   "currentStable": {
-    "version": "1.8.10",
-    "tag": "v1.8.10",
-    "releasedDate": "2026-11-15"
+    "version": "1.8.11",
+    "tag": "v1.8.11",
+    "releasedDate": "2026-12-10"
   },
   "platforms": [
     "Windows",

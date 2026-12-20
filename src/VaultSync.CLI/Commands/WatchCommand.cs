@@ -78,34 +78,32 @@ namespace VaultSync.CLI.Commands
                 if (plan is null)
                     return 2;
 
-                if (!settings.Quiet)
-                    WriteWatchPlan(plan, settings);
-                using var watcher = new FileSystemWatcher(plan.Project.RootPath)
+                // Reopen by ID after a verified reconnect or an explicit relocation.
+                // Disposing the debouncer drains outstanding work before rebinding.
+                while (true)
                 {
-                    IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
-                };
-                await using var debouncer = new AsyncDebouncer(Math.Max(100, settings.DebounceMs));
-                var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                AttachHandlers(watcher, debouncer, repo, plan, settings, stopping.Token, failed);
-                watcher.EnableRaisingEvents = true;
-                try
-                {
-                    // Observe source changes during the initial snapshot and transfer too.
-                    // Otherwise a change made before startup finishes can be missed forever.
-                    if (!await RunCycleAsync(repo, plan, settings, stopping.Token, "startup"))
-                        return 2;
                     stopping.Token.ThrowIfCancellationRequested();
-                    if (!settings.Quiet)
-                        AnsiConsole.MarkupLine("[grey]Press Ctrl+C to stop.[/]");
-                    await Task.WhenAny(Task.Delay(Timeout.Infinite, stopping.Token), failed.Task);
-                    stopping.Token.ThrowIfCancellationRequested();
-                    stopping.Cancel();
-                    return 2;
-                }
-                finally
-                {
-                    watcher.EnableRaisingEvents = false;
+                    var current = repo.GetProjectById(plan.Project.Id);
+                    if (current is null || current.ExternalId != plan.Project.ExternalId)
+                        return Failure("The watched project registration has changed.", 2);
+                    plan = plan with { Project = current };
+                    try
+                    {
+                        repo.VerifySource(current);
+                        if (!settings.Quiet) WriteWatchPlan(plan, settings);
+                        if (!await WatchLocationAsync(repo, plan, settings, stopping.Token)) return 2;
+                    }
+                    catch (IOException error)
+                    {
+                        if (SourceAvailabilityService.Inspect(current.RootPath, null, out _) == SourceState.Available)
+                        {
+                            try { repo.VerifySource(current); }
+                            catch (IOException) { await Task.Delay(2000, stopping.Token); continue; }
+                            Log.Exception(error, "Watcher I/O failed");
+                            return 2;
+                        }
+                    }
+                    await Task.Delay(1000, stopping.Token);
                 }
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -122,6 +120,36 @@ namespace VaultSync.CLI.Commands
             {
                 Console.CancelKeyPress -= onCancel;
             }
+        }
+
+        private static async Task<bool> WatchLocationAsync(SqliteRepository repo, WatchPlan plan,
+            WatchSettings settings, CancellationToken token)
+        {
+            using var watcher = new FileSystemWatcher(plan.Project.RootPath)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
+            };
+            await using var debouncer = new AsyncDebouncer(Math.Max(100, settings.DebounceMs));
+            var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var rebind = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            AttachHandlers(watcher, debouncer, repo, plan, settings, token, failed, rebind);
+            watcher.EnableRaisingEvents = true;
+            try
+            {
+                if (!await RunCycleAsync(repo, plan, settings, token, "startup")) return false;
+                while (true)
+                {
+                    await Task.WhenAny(Task.Delay(2000, token), failed.Task, rebind.Task);
+                    token.ThrowIfCancellationRequested();
+                    var latest = repo.GetProjectById(plan.Project.Id);
+                    if (latest is null || latest.ExternalId != plan.Project.ExternalId) return false;
+                    if (latest.RootPath != plan.Project.RootPath || rebind.Task.IsCompleted) return true;
+                    repo.VerifySource(latest);
+                    if (failed.Task.IsCompleted) return false;
+                }
+            }
+            finally { watcher.EnableRaisingEvents = false; }
         }
 
         private static int Preview(WatchSettings settings, CancellationToken cancellationToken)
@@ -207,7 +235,7 @@ namespace VaultSync.CLI.Commands
             WatchPlan plan,
             WatchSettings settings,
             CancellationToken cancellationToken,
-            TaskCompletionSource failed)
+            TaskCompletionSource failed, TaskCompletionSource rebind)
         {
             watcher.Changed += (_, e) => QueueCycle(debouncer, repo, plan, settings, cancellationToken, failed, $"{e.ChangeType}: {e.FullPath}");
             watcher.Created += (_, e) => QueueCycle(debouncer, repo, plan, settings, cancellationToken, failed, $"{e.ChangeType}: {e.FullPath}");
@@ -216,8 +244,7 @@ namespace VaultSync.CLI.Commands
             watcher.Error += (_, e) =>
             {
                 Log.Exception(e.GetException(), "Filesystem watcher failed");
-                Console.Error.WriteLine("Filesystem watcher failed. See the VaultSync CLI log for details.");
-                failed.TrySetResult();
+                rebind.TrySetResult();
             };
         }
 
@@ -326,6 +353,7 @@ namespace VaultSync.CLI.Commands
             CancellationToken token)
         {
             string dest = ConfigHelper.ExpandUserPath(settings.Destination!);
+            using var source = repo.AcquireSource(plan.Project);
             var syncSvc = new SyncService();
             int code = await syncSvc.SyncAsync(plan.Project, dest, settings.DryRun, token);
             if (code != 0)

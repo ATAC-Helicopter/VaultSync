@@ -193,7 +193,7 @@
                 </StackPanel>
 
                 <!-- Projects root -->
-                <Grid x:Name="ProjectsRootRow"
+                <Grid x:Name="ProjectsRootRow" IsVisible="{Binding !EditingLocations}"
                       ColumnDefinitions="*,Auto"
                       RowDefinitions="Auto,Auto"
                       RowSpacing="4"
@@ -223,6 +223,40 @@
                     <TextBlock Text="{infra:LocalizedString Key=Settings.Destinations.Browse}" />
                   </Button>
                 </Grid>
+
+                <StackPanel Spacing="8">
+                  <StackPanel IsVisible="{Binding EditingLocations}" Spacing="6">
+                    <TextBlock Text="{infra:LocalizedString Key=Locations.Title}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{infra:LocalizedString Key=Locations.Hint}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                    <ItemsControl ItemsSource="{Binding Locations}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LocationRow">
+                          <StackPanel Spacing="4" Margin="0,4">
+                            <Grid ColumnDefinitions="*,2*,Auto" ColumnSpacing="6">
+                              <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="{infra:LocalizedString Key=Settings.Credentials.Name}"/>
+                              <TextBox Grid.Column="1" Text="{Binding Path, Mode=TwoWay}" />
+                              <Button Grid.Column="2" Content="{infra:LocalizedString Key=Settings.Destinations.Browse}" Command="{Binding DataContext.AddLocation, ElementName=Root}" CommandParameter="{Binding}"/>
+                            </Grid>
+                            <WrapPanel ItemSpacing="8" LineSpacing="4">
+                              <CheckBox Content="{infra:LocalizedString Key=Settings.Destinations.ActiveToggle}" IsChecked="{Binding Enabled, Mode=TwoWay}"/>
+                              <ToggleButton Content="{infra:LocalizedString Key=Locations.Default}" IsEnabled="{Binding Enabled}" IsChecked="{Binding IsDefault, Mode=OneWay}" Command="{Binding DataContext.ChooseDefaultLocation, ElementName=Root}" CommandParameter="{Binding}"/>
+                              <Button Content="↑" Command="{Binding DataContext.MoveLocationUp, ElementName=Root}" CommandParameter="{Binding}"/>
+                              <Button Content="{infra:LocalizedString Key=Settings.Appearance.TagColors.Remove}" Command="{Binding DataContext.RemoveLocation, ElementName=Root}" CommandParameter="{Binding}"/>
+                              <TextBlock VerticalAlignment="Center" Text="{Binding Status}"/>
+                            </WrapPanel>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                  <WrapPanel ItemSpacing="8" LineSpacing="4">
+                    <Button Content="{infra:LocalizedString Key=Locations.Add}" Command="{Binding AddLocation}"/>
+                    <Button IsVisible="{Binding EditingLocations}" Content="{infra:LocalizedString Key=Common.Refresh}" Command="{Binding CheckLocations}"/>
+                    <Button IsVisible="{Binding EditingLocations}" Content="{infra:LocalizedString Key=Common.Save}" Command="{Binding SaveLocations}"/>
+                    <Button IsVisible="{Binding EditingLocations}" Content="{infra:LocalizedString Key=Common.Cancel}" Command="{Binding ResetLocations}"/>
+                  </WrapPanel>
+                  <TextBlock Text="{Binding LocationMessage}"/>
+                </StackPanel>
 
                 <!-- Resume last session -->
                 <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
@@ -2050,6 +2084,17 @@
                       <Button Classes="action-ghost" Content="{infra:LocalizedString Key=Diagnostics.Review}" Command="{Binding ReviewDiagnosticReportsCommand}" />
                       <Button Classes="action-ghost" Content="{infra:LocalizedString Key=Diagnostics.PrivacyLink}" Command="{Binding DiagnosticPrivacyCommand}" />
                     </WrapPanel>
+                  </Grid>
+
+                  <Grid Margin="0,12,0,0" ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0" Spacing="6">
+                      <TextBlock Text="{infra:LocalizedString Key=Activity.Enable}" TextWrapping="Wrap" />
+                      <TextBlock Text="{infra:LocalizedString Key=Activity.Description}" TextWrapping="Wrap" FontSize="11" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" VerticalAlignment="Top"
+                                  AutomationProperties.Name="{infra:LocalizedString Key=Activity.Enable}"
+                                  OnContent="{infra:LocalizedString Key=Common.Yes}" OffContent="{infra:LocalizedString Key=Common.No}"
+                                  IsChecked="{Binding InstallationActivityEnabled, Mode=TwoWay}" />
                   </Grid>
 
                   <Border Classes="subtle-card"

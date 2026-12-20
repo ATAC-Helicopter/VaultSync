@@ -23,17 +23,17 @@ Import the repository into SonarQube Cloud and configure these GitHub repository
 - Variable `SONAR_PROJECT_KEY`: SonarQube Cloud project key.
 - Optional variable `SONAR_HOST_URL`: defaults to `https://sonarcloud.io` when omitted.
 
-The workflow is intentionally guarded. If the secret or required variables are missing, the check exits successfully with notices instead of failing every push.
+The workflow identifies the official repository by its immutable GitHub repository ID, so a rename or transfer preserves the gate. Missing configuration fails official runs, including fork PRs without a Sonar token. Unconfigured personal copies may skip analysis; their skipped analysis is not an accepted quality gate.
 
 ## Workflow
 
 The workflow lives in `.github/workflows/sonarqube.yml` and runs on:
 
-- Pull requests into `Dev`, `Stable`, and versioned `release/*` branches.
-- Pushes to `Dev` and `Stable` (release branches use their PR analysis).
+- Pull requests into `Dev`, `Stable`, versioned `release/*` branches, and `work/1.9-roadmap-realignment`.
+- Pushes to `Dev`, `Stable`, and the 1.9.0 preparation branch (release branches use their PR analysis).
 - Manual `workflow_dispatch` runs.
 
-Keep the workflow exclusions and repository branch-protection requirement aligned with the active SonarQube quality gate. Missing secrets remain an intentional skip for forks and unconfigured copies of the repository.
+Keep the workflow exclusions and repository branch-protection requirement aligned with the active SonarQube quality gate. Missing secrets remain an intentional skip only for unconfigured personal copies outside the official repository.
 
 ## Coverage collection health
 
@@ -90,3 +90,19 @@ escapes and symlinks, and checks single regular-file identity across open before
 bounded parsing. Caller-selected file paths are not supported. This narrows the
 CLI read surface identified by pythonsecurity:S8707 in the first aligned run;
 the rule remains enabled and a fresh hosted result must confirm disposition.
+
+## Preparation merge gate
+
+The CI, CodeQL, PR Quality Gates and Sonar workflows also qualify the 1.9.0
+preparation target. The scanner waits for the actual hosted quality gate;
+a successful upload alone is not a pass. Manual PR Quality qualification checks
+all tracked areas even in a shallow checkout. Keep the existing coverage rules,
+thresholds and exclusions.
+
+Do not merge while required or relevant official checks are missing, failing,
+cancelled, queued or stale for the reviewed head. Fork PRs intentionally lack
+the repository Sonar token: coordinate a trusted, maintainer-reviewed upstream
+qualification branch/PR; do not expose secrets to untrusted fork code or use
+`pull_request_target` to build it. A manual branch analysis is not a PR analysis.
+Only the repository owner can configure required status contexts and review
+rules; this change does not modify repository protection settings.

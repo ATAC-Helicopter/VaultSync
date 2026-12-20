@@ -15,6 +15,9 @@ public interface IAppConfigStore
 
     Task SaveAsync(AppConfig config, CancellationToken ct = default);
 
+    Task UpdateProjectRootsAsync(IEnumerable<ProjectRootConfig> roots, long revision, CancellationToken ct = default)
+        => throw new System.NotSupportedException();
+
     string GetDefaultDbPath();
 
     string ResolveDbPath(AppConfig? config = null);
