@@ -204,6 +204,17 @@ Keep the native boot and application evidence separate from the preparation
 receipt. The VaultSync APFS adapter and physical Mac profiles require their own
 qualification.
 
+On 2026-12-26, a macOS Ventura 13.7.4 arm64 guest completed a data-disk
+capture and restore using macOS `hdiutil`. The 46 MiB APFS disk matched
+its restored logical read-back, and the marker was verified on the mounted
+read-only restore. A separate local APFS clone of the stopped guest's
+50 GB system disk, auxiliary storage and VM configuration was verified
+and cold-booted. The VaultSync 1.9.0-beta.3 dashboard appeared on both
+the source and restored guests. The
+[lab receipt](release-evidence/1.9-macos-arm64-apfs-vm-2026-12-26.json)
+binds the disk and screenshot hashes. The VaultSync APFS capture and
+restore adapter remains a separate release gate.
+
 ## What must work before the first disk beta
 
 Beta 1 must deliver the actual Linux user workflow: acquire an eligible offline
