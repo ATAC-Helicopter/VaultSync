@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-26",
+  "workItem": "VS-1909",
+  "issue": 497,
+  "integrationPr": 945,
+  "scope": "disposable Apple Silicon VM rehearsal",
+  "host": {
+    "architecture": "arm64",
+    "hypervisor": "Tart 2.43.0"
+  },
+  "guest": {
+    "os": "macOS Ventura",
+    "version": "13.7.4",
+    "build": "22H420",
+    "architecture": "arm64",
+    "model": "VirtualMac2,1",
+    "ociManifest": "sha256:d06a7952715ec9578e91de2d311fc7b3346a0159b665fd76244c5acd16d9f7ee"
+  },
+  "vaultSync": {
+    "version": "1.9.0-beta.3",
+    "releaseSource": "7e2ff857cdd0724e48bb45a867254c1ad63e60b2",
+    "arm64InstallerSha256": "e173edd32968e18d283d554b8d08908a239185d1c088931d1d2be329713e0c08",
+    "dashboardObservedOnSource": true,
+    "dashboardObservedAfterRestoredBoot": true
+  },
+  "dataDisk": {
+    "virtualBytes": 48234496,
+    "apfsPartitionBytes": 48193536,
+    "captureTool": "macOS hdiutil, UDZO capture and UDRW restore",
+    "captureSha256": "2b7df4bfc382d6643a911836286ca789aee8323ff2f84233bca4c729bea57bec",
+    "sourceAndRestoredUdtoSha256": "a33a0a1bd349d9a4ecbecf97978b5317bd8a522d27841a24ba5df20475383166",
+    "restoredMountedReadOnly": true,
+    "markerVerified": true,
+    "truncatedCaptureRefusal": {
+      "verifyExit": 1,
+      "convertExit": 1,
+      "destinationCreated": false,
+      "previousRestoreUnchanged": true
+    }
+  },
+  "systemDisk": {
+    "method": "APFS clonefile, independent file inodes, no fallback to dense copy",
+    "componentsBeforeBoot": {
+      "disk.img": {
+        "bytes": 50000000000,
+        "sha256": "9a02f1462d144051d629df71bc6995eabd3e554317d9f9ae9faa470e977a2d1f"
+      },
+      "nvram.bin": {
+        "bytes": 33570816,
+        "sha256": "96f6cce58e2e607960de9c973618791ffe64a1ed665d0c54d7fbfd31ee528ff3"
+      },
+      "config.json": {
+        "bytes": 591,
+        "sha256": "dab313fef0ddb3fb0f3a2ee40877a5e01e102704176f1fb4df1bfef6e3dc7100"
+      }
+    },
+    "sourceStoppedDuringCaptureAndRestoredBoot": true,
+    "archiveOrSourceAttachedToRestoredGuest": false,
+    "restoredGuestHasNetworkForwarding": false,
+    "restoredGuestHasDirectoryShares": false,
+    "desktopAndVaultSyncObservedFromRestoredDisk": true,
+    "automaticMarkerCheckAfterColdBootObserved": false,
+    "sourceAndRestoredGuestsStopped": true
+  },
+  "screenshotSha256": {
+    "01-avvio-macOS.png": "600a783c65505ac6f16c61362fd75f0dfec1e9e93da9f5d9331ed3810bf47c33",
+    "02-disco-APFS-48MB.png": "d1040b3ec0640fb1568d84d7739ca7c4f455d2d2b0c9c2f00f187ea6c83e9874",
+    "03-immagine-APFS.png": "25a1a7d0e055a24272f91f964e384099a2fc8a3a6c798c815ae5d9a01ac6639f",
+    "04-ripristino-e-readback.png": "c61c889f5fcf98281598e9a3b7106e0f4475e94448b950f5d90c6f67d0ad1b6e",
+    "05-VaultSync-1.9.0-beta.3.png": "552bd17286985382f8b5ad964f25da4a29db4f6832785209cd71450a3b0fc1de",
+    "06-boot-disco-ripristinato.png": "ad14ac9c194b58a20c9334aa4ee66d1da3d3cdce4a37ce14a2ff0d7a542a4d5b",
+    "07-rifiuto-immagine-troncata.png": "0ac11242fc002b9bd8b29f4ac89a2c6cebf45d499be56b9bb5a93757620291a3"
+  },
+  "acceptance": {
+    "vaultSyncApfsRecoveryAdapterExercised": false,
+    "productRecoveryNegativeCasesExecuted": false,
+    "newSupportedProfileQualified": false
+  },
+  "checks": {
+    "macosScriptUnitTestsPassed": 34,
+    "releaseTrackingItemsAudited": 62,
+    "releaseTrackingDiscrepancies": 0
+  }
+}

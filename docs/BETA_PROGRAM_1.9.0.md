@@ -114,6 +114,14 @@ write authority nor an independent boot. The parser and refusal paths have
 synthetic fixture coverage. Native observation, the capture/restore adapter
 and restored-system boot evidence remain separate gates.
 
+For an external fixture with the Apple Silicon three-container layout, add
+`--apple-silicon-layout`. The probe requires distinct single-store iBoot,
+system and recovery APFS containers, and checks that every observed source
+volume is unmounted and reports no encryption. It refuses any source
+container that resolves to the running system or destination. The output adds
+the number of auxiliary containers. This is read-only topology evidence.
+Physical-media admission still refuses virtual image devices.
+
 The hosted macOS CI VM runs `scripts/smoke_macos_apfs_vm.py` for native
 observation against two newly created image files. It attaches both without
 mounting and in read-only mode. It checks the APFS container and volume-group
@@ -157,13 +165,57 @@ python3 scripts/prepare_macos_arm64_roundtrip.py \
   --output /path/to/new-roundtrip
 ```
 
-The receipt covers read-back only. With the source still shut down, start
-`restored-arm64` from `new-roundtrip/restored-tart` in the isolated lab.
-Record the actual arm64 login, verify the APFS System and Data volumes and
-compare the marker and app hashes before launching VaultSync for a UI check.
-Keep the receipt from preparation separate from the native boot and application
-evidence. This lab does not exercise a VaultSync recovery adapter or physical
-Mac hardware.
+To run capture and restore in separate workspaces, export the stopped guest
+with `--capture-only` and give that output directory to `--restore-from`:
+
+```sh
+python3 scripts/prepare_macos_arm64_roundtrip.py \
+  --source-home /path/to/source-tart --source vaultsync-lab-sequoia \
+  --output /path/to/new-capture --capture-only
+python3 scripts/prepare_macos_arm64_roundtrip.py \
+  --restore-from /path/to/new-capture --output /path/to/new-destination
+```
+
+The capture directory contains the Tart archive and the original component
+fingerprints. Restore uses this trusted lab archive without reading the original
+VM, checks available space on the destination volume, verifies the archive
+digest before import and compares the restored components before writing the
+read-back receipt. For the boot step, use the restored output directory and keep
+the original guest stopped.
+
+The receipt covers read-back only. Keep the source shut down and launch the
+restored guest using Tart with `run --net-fd` support:
+
+```sh
+python3 scripts/prepare_macos_arm64_roundtrip.py \
+  --source-home /path/to/source-tart --source vaultsync-lab-sequoia \
+  --output /path/to/new-roundtrip --boot-restored
+```
+
+The launcher verifies both stopped guests and compares their disk,
+auxiliary storage and platform configuration with the read-back receipt.
+It starts only `restored-arm64` from the separate Tart home, with no additional
+storage or shared folders. Its network socket has no packet relay.
+
+Save private screenshots of the observed arm64 login and verification of the
+APFS System and Data volumes. Compare the marker and app hashes, then open
+VaultSync and capture the UI check. Shut down the guest from macOS.
+Keep the native boot and application evidence separate from the preparation
+receipt. The VaultSync APFS adapter and physical Mac profiles require their own
+qualification.
+
+On 2026-12-26, a macOS Ventura 13.7.4 arm64 guest completed a data-disk
+capture and restore using macOS `hdiutil`. The 46 MiB APFS disk matched
+its restored logical read-back, and the marker was verified on the mounted
+read-only restore. The same guest refused a deliberately truncated capture
+without creating an output disk or changing the earlier restore.
+A separate local APFS clone of the stopped guest's
+50 GB system disk, auxiliary storage and VM configuration was verified
+and cold-booted. The VaultSync 1.9.0-beta.3 dashboard appeared on both
+the source and restored guests. The
+[lab receipt](release-evidence/1.9-macos-arm64-apfs-vm-2026-12-26.json)
+binds the disk and screenshot hashes. The VaultSync APFS capture and
+restore adapter remains a separate release gate.
 
 ## What must work before the first disk beta
 
