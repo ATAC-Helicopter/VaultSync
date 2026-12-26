@@ -1,10 +1,12 @@
 import json
 import shutil
+import socket
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import prepare_macos_arm64_roundtrip as lab
@@ -14,7 +16,7 @@ class Arm64RoundtripTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
+        root = Path(temporary.name).resolve()
         self.source_home = root / "source"
         self.source = "vaultsync-lab-sequoia"
         self.source_dir = self.source_home / "vms" / self.source
@@ -92,3 +94,45 @@ class Arm64RoundtripTests(unittest.TestCase):
         disk.symlink_to(self.source_dir / "nvram.bin")
         with self.assertRaisesRegex(lab.Refused, "Invalid lab component"):
             self.prepare()
+
+    def test_boot_launches_only_from_restored_home_without_marking_boot_observed(self):
+        receipt = self.prepare()
+        launches = []
+        lab.boot_restored(self.source_home, self.source, self.output, self.run_tart, launches.append)
+        self.assertEqual([self.output / "restored-tart"], launches)
+        self.assertEqual(receipt, json.loads((self.output / "receipt.json").read_text()))
+
+    def test_boot_refuses_source_or_target_changed_after_readback(self):
+        self.prepare()
+        for directory in (self.source_dir, self.output / "restored-tart" / "vms" / lab.TARGET):
+            disk = directory / "disk.img"
+            original = disk.read_bytes()
+            disk.write_bytes(b"changed")
+            with self.subTest(directory=directory), self.assertRaisesRegex(lab.Refused, "components differ"):
+                lab.boot_restored(self.source_home, self.source, self.output, self.run_tart,
+                                  lambda _: self.fail("Unexpected boot"))
+            disk.write_bytes(original)
+
+    def test_boot_refuses_when_guest_is_running(self):
+        self.prepare()
+        self.info["Running"] = True
+        with self.assertRaisesRegex(lab.Refused, "stopped"):
+            lab.boot_restored(self.source_home, self.source, self.output, self.run_tart,
+                              lambda _: self.fail("Unexpected boot"))
+
+    def test_launcher_passes_only_a_local_datagram_socket_for_network(self):
+        def verify(command, **options):
+            fd, = options["pass_fds"]
+            self.assertEqual(
+                ["tart", "run", lab.TARGET, "--net-fd", str(fd),
+                 "--no-clipboard", "--no-audio", "--no-usb-accessories"],
+                command,
+            )
+            self.assertEqual(str(self.output), options["env"]["TART_HOME"])
+            with socket.fromfd(fd, socket.AF_UNIX, socket.SOCK_DGRAM) as endpoint:
+                self.assertEqual(socket.SOCK_DGRAM, endpoint.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE))
+                endpoint.getpeername()
+
+        with patch.object(lab.subprocess, "run", side_effect=verify) as run:
+            lab.launch_offline(self.output)
+        run.assert_called_once()
