@@ -165,6 +165,24 @@ python3 scripts/prepare_macos_arm64_roundtrip.py \
   --output /path/to/new-roundtrip
 ```
 
+To run capture and restore in separate workspaces, export the stopped guest
+with `--capture-only` and give that output directory to `--restore-from`:
+
+```sh
+python3 scripts/prepare_macos_arm64_roundtrip.py \
+  --source-home /path/to/source-tart --source vaultsync-lab-sequoia \
+  --output /path/to/new-capture --capture-only
+python3 scripts/prepare_macos_arm64_roundtrip.py \
+  --restore-from /path/to/new-capture --output /path/to/new-destination
+```
+
+The capture directory contains the Tart archive and the original component
+fingerprints. Restore uses this trusted lab archive without reading the original
+VM, checks available space on the destination volume, verifies the archive
+digest before import and compares the restored components before writing the
+read-back receipt. For the boot step, use the restored output directory and keep
+the original guest stopped.
+
 The receipt covers read-back only. Keep the source shut down and launch the
 restored guest using Tart with `run --net-fd` support:
 

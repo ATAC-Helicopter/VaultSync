@@ -29,18 +29,26 @@ class Arm64RoundtripTests(unittest.TestCase):
         self.usage = SimpleNamespace(total=100 * lab.GIB, free=50 * lab.GIB)
         self.imported_mutation = None
         self.source_mutation = False
+        self.archive_mutation = False
 
     def run_tart(self, home, *args):
         self.calls.append((home, *args))
         if args[0] == "get":
             return json.dumps(self.info)
         if args[0] == "export":
-            Path(args[2]).write_bytes(b"capture")
+            Path(args[2]).write_text(json.dumps({name: (self.source_dir / name).read_bytes().hex()
+                                                 for name in lab.COMPONENTS}))
             if self.source_mutation:
                 (self.source_dir / "disk.img").write_bytes(b"changed")
         elif args[0] == "import":
             target = home / "vms" / args[2]
-            shutil.copytree(self.source_dir, target)
+            target.mkdir(parents=True)
+            archive = Path(args[1])
+            for name, blob in json.loads(archive.read_text()).items():
+                (target / name).write_bytes(bytes.fromhex(blob))
+            if self.archive_mutation:
+                with archive.open("ab") as stream:
+                    stream.write(b"changed")
             if self.imported_mutation:
                 (target / self.imported_mutation).write_bytes(b"changed")
         else:
@@ -48,6 +56,12 @@ class Arm64RoundtripTests(unittest.TestCase):
 
     def prepare(self):
         return lab.prepare(self.source_home, self.source, self.output, self.run_tart, lambda _: self.usage)
+
+    def capture(self):
+        return lab.capture(self.source_home, self.source, self.output, self.run_tart, lambda _: self.usage)
+
+    def restore(self, output):
+        return lab.restore(self.output, output, self.run_tart, lambda _: self.usage)
 
     def test_restores_into_separate_empty_home_and_fingerprints_all_boot_components(self):
         receipt = self.prepare()
@@ -83,6 +97,47 @@ class Arm64RoundtripTests(unittest.TestCase):
         with self.assertRaisesRegex(lab.Refused, "Restored disk, boot state"):
             self.prepare()
         self.assertFalse((self.output / "receipt.json").exists())
+
+    def test_restores_export_after_source_is_removed(self):
+        captured = self.capture()
+        self.assertEqual("archive-created", captured["state"])
+        self.assertFalse(any(call[1] == "import" for call in self.calls))
+        shutil.rmtree(self.source_home)
+        self.calls.clear()
+        destination = self.output.with_name("destination")
+        restored = self.restore(destination)
+        self.assertEqual(captured["capture_sha256"], restored["capture_sha256"])
+        self.assertEqual(captured["components"], restored["components"])
+        self.assertTrue(all(call[0] == destination / "restored-tart" for call in self.calls))
+
+    def test_refuses_modified_capture_before_creating_destination(self):
+        self.capture()
+        archive = self.output / lab.ARCHIVE
+        contents = archive.read_bytes()
+        archive.write_bytes(b" " + contents[1:])
+        destination = self.output.with_name("destination")
+        with self.assertRaisesRegex(lab.Refused, "archive differs"):
+            self.restore(destination)
+        self.assertFalse(destination.exists())
+        self.assertFalse(any(call[1] == "import" for call in self.calls))
+
+    def test_refuses_restore_when_archive_changed_after_import(self):
+        self.capture()
+        self.archive_mutation = True
+        destination = self.output.with_name("destination")
+        with self.assertRaisesRegex(lab.Refused, "archive changed during restore"):
+            self.restore(destination)
+        self.assertFalse((destination / "receipt.json").exists())
+
+    def test_refuses_restore_into_capture_workspace_and_when_space_is_short(self):
+        self.capture()
+        with self.assertRaisesRegex(lab.Refused, "new output"):
+            self.restore(self.output / "nested")
+        self.usage.free = lab.GIB
+        destination = self.output.with_name("destination")
+        with self.assertRaisesRegex(lab.Refused, "Insufficient space"):
+            self.restore(destination)
+        self.assertFalse(destination.exists())
 
     def test_refuses_an_image_alias_or_layer(self):
         (self.source_dir / "overlay.asif").touch()
