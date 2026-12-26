@@ -114,6 +114,14 @@ write authority nor an independent boot. The parser and refusal paths have
 synthetic fixture coverage. Native observation, the capture/restore adapter
 and restored-system boot evidence remain separate gates.
 
+For an external fixture with the Apple Silicon three-container layout, add
+`--apple-silicon-layout`. The probe requires distinct single-store iBoot,
+system and recovery APFS containers, and checks that every observed source
+volume is unmounted and reports no encryption. It refuses any source
+container that resolves to the running system or destination. The output adds
+the number of auxiliary containers. This is read-only topology evidence.
+Physical-media admission still refuses virtual image devices.
+
 The hosted macOS CI VM runs `scripts/smoke_macos_apfs_vm.py` for native
 observation against two newly created image files. It attaches both without
 mounting and in read-only mode. It checks the APFS container and volume-group

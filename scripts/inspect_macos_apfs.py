@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only preflight for an external single-store APFS recovery lab fixture."""
+"""Read-only preflight for an external APFS recovery lab fixture."""
 
 import argparse
 import json
@@ -12,6 +12,7 @@ from xml.parsers.expat import ExpatError
 
 WHOLE = re.compile(r"disk[0-9]{1,4}")
 MAX_PLIST_BYTES = 1024 * 1024
+SILICON_PARTITIONS = {"Apple_APFS_ISC", "Apple_APFS", "Apple_APFS_Recovery"}
 
 
 class Refused(ValueError):
@@ -70,16 +71,9 @@ def whole_media(disk, observe):
     return value, size, sector
 
 
-def source_container(source, partitions, observe, *, virtual_fixture=False):
-    require(all(item.get("Content") in ("EFI", "Apple_APFS") for item in partitions)
-            and sum(item.get("Content") == "EFI" for item in partitions) <= 1,
-            "unexpected-source-partitions")
-    partition = only([item for item in partitions if item.get("Content") == "Apple_APFS"],
-                     "single-apfs-partition-required")
-    store = partition.get("DeviceIdentifier")
+def single_store_container(source, store, containers, *, virtual_fixture=False):
     require(isinstance(store, str) and re.fullmatch(source + r"s[1-9][0-9]{0,3}", store),
             "apfs-store-identity-mismatch")
-    containers = records(observe("apfs", "list", "-plist"), "Containers")
     container = only([item for item in containers
                       if any(record.get("DeviceIdentifier") == store
                              for record in records(item, "PhysicalStores"))],
@@ -96,6 +90,54 @@ def source_container(source, partitions, observe, *, virtual_fixture=False):
             and WHOLE.fullmatch(container["ContainerReference"])
             and container["ContainerReference"] != source, "invalid-container-identity")
     return container
+
+
+def source_container(source, partitions, observe, *, virtual_fixture=False):
+    require(all(item.get("Content") in ("EFI", "Apple_APFS") for item in partitions)
+            and sum(item.get("Content") == "EFI" for item in partitions) <= 1,
+            "unexpected-source-partitions")
+    partition = only([item for item in partitions if item.get("Content") == "Apple_APFS"],
+                     "single-apfs-partition-required")
+    containers = records(observe("apfs", "list", "-plist"), "Containers")
+    return single_store_container(source, partition.get("DeviceIdentifier"), containers,
+                                  virtual_fixture=virtual_fixture)
+
+
+def unmounted_volume(reference, volume, observe):
+    device = volume.get("DeviceIdentifier")
+    require(isinstance(device, str) and re.fullmatch(reference + r"s[1-9][0-9]{0,3}", device),
+            "unsupported-volume-layout")
+    require(all(volume.get(key) is False for key in ("Encryption", "FileVault", "Locked")),
+            "encrypted-or-unknown-apfs")
+    info = observe("info", "-plist", device)
+    require(info.get("DeviceIdentifier") == device
+            and info.get("APFSContainerReference") == reference
+            and info.get("MountPoint") == "", "source-volume-mounted-or-unknown")
+    return device
+
+
+def observe_silicon_source(source, target, boot, partitions, observe):
+    require(len(partitions) == len(SILICON_PARTITIONS)
+            and all(isinstance(item.get("Content"), str) for item in partitions)
+            and {item["Content"] for item in partitions} == SILICON_PARTITIONS,
+            "unexpected-source-partitions")
+    containers = records(observe("apfs", "list", "-plist"), "Containers")
+    by_content = {}
+    for partition in partitions:
+        container = single_store_container(source, partition.get("DeviceIdentifier"), containers)
+        by_content[partition["Content"]] = container
+    references = {container["ContainerReference"] for container in by_content.values()}
+    require(len(references) == len(by_content) and target not in references
+            and len({identity(container.get("APFSContainerUUID")) for container in by_content.values()})
+            == len(by_content), "apfs-container-alias")
+    require(boot not in references, "source-is-running-system")
+    system = by_content.pop("Apple_APFS")
+    for container in by_content.values():
+        volumes = records(container, "Volumes")
+        require(0 < len(volumes) <= 16, "unsupported-volume-count")
+        devices = {unmounted_volume(container["ContainerReference"], volume, observe) for volume in volumes}
+        require(len(devices) == len(volumes), "unsupported-volume-layout")
+    return system, len(by_content)
 
 
 def observe_volumes(container, boot, observe):
@@ -134,7 +176,7 @@ def observe_volumes(container, boot, observe):
     return len(volumes)
 
 
-def inspect(source, target, observe):
+def inspect(source, target, observe, *, apple_silicon_layout=False):
     require(WHOLE.fullmatch(source) and WHOLE.fullmatch(target) and source != target,
             "distinct-whole-disk-identifiers-required")
     inventory = records(observe("list", "-plist", "external", "physical"), "AllDisksAndPartitions")
@@ -150,23 +192,32 @@ def inspect(source, target, observe):
     require(target_bytes == source_bytes and target_sector == sector, "media-geometry-mismatch")
     boot = observe("info", "-plist", "/").get("APFSContainerReference")
     require(isinstance(boot, str) and WHOLE.fullmatch(boot), "running-system-container-unknown")
-    container = source_container(source, records(source_entry, "Partitions"), observe)
-    require(container["ContainerReference"] != target, "target-aliases-source-container")
+    partitions = records(source_entry, "Partitions")
+    if apple_silicon_layout:
+        container, auxiliary = observe_silicon_source(source, target, boot, partitions, observe)
+    else:
+        container = source_container(source, partitions, observe)
+        require(container["ContainerReference"] != target, "target-aliases-source-container")
     volumes = observe_volumes(container, boot, observe)
-    return {"state": "lab-candidate-observed", "capacity_bytes": source_bytes,
-            "logical_sector_bytes": sector, "apfs_volume_count": volumes}
+    result = {"state": "lab-candidate-observed", "capacity_bytes": source_bytes,
+              "logical_sector_bytes": sector, "apfs_volume_count": volumes}
+    if apple_silicon_layout:
+        result["apfs_auxiliary_container_count"] = auxiliary
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="External APFS fixture, for example disk4")
     parser.add_argument("--target", required=True, help="Separate blank external fixture, for example disk5")
+    parser.add_argument("--apple-silicon-layout", action="store_true",
+                        help="Require separate iBoot and recovery containers on the source fixture")
     args = parser.parse_args()
     if sys.platform != "darwin":
         print(json.dumps({"state": "unsupported", "reason": "macos-required"}))
         return 2
     try:
-        print(json.dumps(inspect(args.source, args.target, diskutil)))
+        print(json.dumps(inspect(args.source, args.target, diskutil, apple_silicon_layout=args.apple_silicon_layout)))
         return 0
     except Refused as error:
         print(json.dumps({"state": "refused", "reason": str(error)}))
