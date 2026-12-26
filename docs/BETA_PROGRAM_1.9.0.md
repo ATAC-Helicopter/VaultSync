@@ -207,7 +207,9 @@ qualification.
 On 2026-12-26, a macOS Ventura 13.7.4 arm64 guest completed a data-disk
 capture and restore using macOS `hdiutil`. The 46 MiB APFS disk matched
 its restored logical read-back, and the marker was verified on the mounted
-read-only restore. A separate local APFS clone of the stopped guest's
+read-only restore. The same guest refused a deliberately truncated capture
+without creating an output disk or changing the earlier restore.
+A separate local APFS clone of the stopped guest's
 50 GB system disk, auxiliary storage and VM configuration was verified
 and cold-booted. The VaultSync 1.9.0-beta.3 dashboard appeared on both
 the source and restored guests. The

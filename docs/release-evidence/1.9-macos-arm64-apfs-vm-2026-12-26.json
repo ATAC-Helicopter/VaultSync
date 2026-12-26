@@ -30,7 +30,13 @@
     "captureSha256": "2b7df4bfc382d6643a911836286ca789aee8323ff2f84233bca4c729bea57bec",
     "sourceAndRestoredUdtoSha256": "a33a0a1bd349d9a4ecbecf97978b5317bd8a522d27841a24ba5df20475383166",
     "restoredMountedReadOnly": true,
-    "markerVerified": true
+    "markerVerified": true,
+    "truncatedCaptureRefusal": {
+      "verifyExit": 1,
+      "convertExit": 1,
+      "destinationCreated": false,
+      "previousRestoreUnchanged": true
+    }
   },
   "systemDisk": {
     "method": "APFS clonefile, independent file inodes, no fallback to dense copy",
@@ -62,11 +68,17 @@
     "03-immagine-APFS.png": "25a1a7d0e055a24272f91f964e384099a2fc8a3a6c798c815ae5d9a01ac6639f",
     "04-ripristino-e-readback.png": "c61c889f5fcf98281598e9a3b7106e0f4475e94448b950f5d90c6f67d0ad1b6e",
     "05-VaultSync-1.9.0-beta.3.png": "552bd17286985382f8b5ad964f25da4a29db4f6832785209cd71450a3b0fc1de",
-    "06-boot-disco-ripristinato.png": "ad14ac9c194b58a20c9334aa4ee66d1da3d3cdce4a37ce14a2ff0d7a542a4d5b"
+    "06-boot-disco-ripristinato.png": "ad14ac9c194b58a20c9334aa4ee66d1da3d3cdce4a37ce14a2ff0d7a542a4d5b",
+    "07-rifiuto-immagine-troncata.png": "0ac11242fc002b9bd8b29f4ac89a2c6cebf45d499be56b9bb5a93757620291a3"
   },
   "acceptance": {
     "vaultSyncApfsRecoveryAdapterExercised": false,
     "productRecoveryNegativeCasesExecuted": false,
     "newSupportedProfileQualified": false
+  },
+  "checks": {
+    "macosScriptUnitTestsPassed": 34,
+    "releaseTrackingItemsAudited": 62,
+    "releaseTrackingDiscrepancies": 0
   }
 }
