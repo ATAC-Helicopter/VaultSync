@@ -1,0 +1,129 @@
+name: APFS offline fixture
+
+on:
+  pull_request:
+    branches: [ "integration/1.9.0-release-candidate" ]
+    paths:
+      - ".github/workflows/apfs-offline-fixture.yml"
+      - "src/VaultSync.CLI/Commands/ApfsOfflineCommand.cs"
+      - "src/VaultSync.Core/Services/DiskImageGptInspectionService.cs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apfs-offline-fixture-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  macos-apfs-fixture:
+    name: macOS offline APFS data-image round trip
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build CLI
+        run: dotnet build src/VaultSync.CLI/VaultSync.CLI.csproj --configuration Release -warnaserror
+      - name: Native data-only image through the product CLI
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import plistlib
+          import re
+          import subprocess
+          import tempfile
+          import uuid
+          from pathlib import Path
+
+          def run(*args, check=True):
+              return subprocess.run([str(x) for x in args], check=check,
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+
+          def hdi(*args):
+              return run("/usr/bin/hdiutil", *args).stdout
+
+          def cli(*args, check=True):
+              result = run("dotnet", "src/VaultSync.CLI/bin/Release/net10.0/VaultSync.CLI.dll",
+                           "apfs-offline", *args, check=check)
+              if result.returncode:
+                  print(result.stderr.decode(errors="replace"))
+              return result
+
+          def digest(path):
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+
+          def inspect_mount(image, writable, action):
+              # Attach only a temporary image created by this run, never a host disk.
+              assert image.is_file() and image.parent == work and not image.is_symlink()
+              options = [] if writable else ["-readonly", "-imagekey", "diskimage-class=CRawDiskImage"]
+              data = plistlib.loads(hdi("attach", "-nobrowse", "-plist", *options, image))
+              entities = data["system-entities"]
+              whole = [e["dev-entry"] for e in entities
+                       if e.get("content-hint") == "GUID_partition_scheme" and
+                       re.fullmatch(r"/dev/disk[0-9]+", e.get("dev-entry", ""))]
+              mounts = [e for e in entities if "mount-point" in e]
+              assert len(whole) == 1, whole
+              try:
+                  assert len(mounts) == 1, mounts
+                  mount = Path(mounts[0]["mount-point"])
+                  assert mount.parent == Path("/Volumes") and mount.name.startswith(volume_name), mount
+                  action(mount)
+                  if not writable:
+                      target = mounts[0]["dev-entry"]
+                      assert re.fullmatch(r"/dev/disk[0-9]+s[0-9]+", target), target
+                      run("/usr/sbin/diskutil", "verifyVolume", target)
+              finally:
+                  hdi("detach", whole[0])
+
+          with tempfile.TemporaryDirectory(prefix="vaultsync-apfs-ci-") as tmp:
+              work = Path(tmp).resolve()
+              volume_name = "VSFixture-" + os.environ["GITHUB_RUN_ID"]
+              dmg = work / "fixture.dmg"
+              raw = work / "source.raw"
+              capture = work / "image.vsapfs"
+              restored = work / "restored.raw"
+              marker = "VaultSync isolated APFS fixture\n"
+              hdi("create", "-size", "512m", "-layout", "GPTSPUD", "-fs", "APFS",
+                  "-volname", volume_name, "-format", "UDRW", dmg)
+              inspect_mount(dmg, True, lambda mount: (mount / "marker.txt").write_text(marker))
+              hdi("convert", dmg, "-format", "UDTO", "-o", work / "converted")
+              (work / "converted.cdr").rename(raw)
+              with raw.open("rb") as stream:
+                  stream.seek(512)
+                  gpt = stream.read(92)
+              assert gpt[:8] == b"EFI PART", "Expected raw 512-byte GPT fixture"
+              disk = str(uuid.UUID(bytes_le=gpt[56:72]))
+              sha = digest(raw)
+              for operation, source, target in (("capture", raw, capture),
+                                                ("restore", capture, restored)):
+                  preview = json.loads(cli(operation, source, target, disk, sha, "--dry-run").stdout)
+                  assert not target.exists()
+                  result = json.loads(cli(operation, source, target, disk, sha,
+                                          "--confirm", preview["confirm"]).stdout)
+                  assert result["readBack"] and digest(target) == sha
+              refusal = work / "refused.raw"
+              bad = cli("restore", capture, refusal, disk, "0" * 64, "--dry-run", check=False)
+              assert bad.returncode != 0 and not refusal.exists()
+              existing = cli("restore", capture, restored, disk, sha, "--dry-run", check=False)
+              assert existing.returncode != 0 and digest(restored) == sha
+
+              def verify_marker(mount):
+                  assert (mount / "marker.txt").read_text() == marker
+
+              inspect_mount(restored, False, verify_marker)
+              print(json.dumps({"state": "native-apfs-data-fixture-verified",
+                                "architecture": os.uname().machine,
+                                "readback_sha256": sha,
+                                "marker_verified": True,
+                                "bad_digest_refused": True,
+                                "existing_target_refused": True,
+                                "system_boot_observed": False}))
+          PY
