@@ -19,7 +19,8 @@ and reads the restored bytes back for verification.
 The beta program measured GPT/UEFI virtual disks with 512-byte logical sectors
 and Linux ext4 or Windows NTFS. The desktop app and file backups remain available
 on Windows, macOS Intel, macOS Apple Silicon and Linux. APFS system recovery
-remains in development on both Mac architectures. Check the
+remains in development on both Mac architectures. Separate macOS labs have
+booted restored virtual disks using platform tooling. Check the
 [support matrix](../release/disk-support-1.9.0.json) before planning a system
 restore.
 

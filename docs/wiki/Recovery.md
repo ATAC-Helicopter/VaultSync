@@ -85,12 +85,15 @@ Technical details:
 | Linux | Virtual GPT/UEFI disk, ext4, 512-byte logical sectors |
 | Windows | Virtual GPT/UEFI disk, NTFS, 512-byte logical sectors |
 | macOS Intel | A QEMU lab restored and booted a virtual disk. VaultSync APFS system recovery remains in development. |
-| macOS Apple Silicon | The Tart lab verified export and read-back. Restored guest boot and the VaultSync APFS adapter remain open. |
+| macOS Apple Silicon | The December lab verified a restored APFS data image and cold-booted a separate restored Ventura guest. VaultSync APFS system recovery remains in development. |
 
 The measured Linux and Windows profiles use a separate Linux x64 boot
 environment, with Secure Boot off and unencrypted offline source disks.
 Physical hardware and 4096-byte logical-sector profiles require their own
 qualification. See the [support matrix](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/release/disk-support-1.9.0.json).
+The [Apple Silicon lab](https://fglabs.dev/devlog/vaultsync-190-apple-silicon-recovery-tests)
+used macOS tools and a local APFS clone. The Intel and Apple Silicon lab results
+cover their respective virtual workflows.
 
 On Linux x64, **Recovery → Disk Recovery** verifies exported image contents
 and partition layout. Linux and Windows x64 can write a trusted prebuilt

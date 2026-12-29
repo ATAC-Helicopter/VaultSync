@@ -166,6 +166,14 @@ Keep the receipt from preparation separate from the native boot and application
 evidence. This lab does not exercise a VaultSync recovery adapter or physical
 Mac hardware.
 
+On 2026-12-26 the [Apple Silicon lab](https://fglabs.dev/devlog/vaultsync-190-apple-silicon-recovery-tests)
+recorded a matching whole-disk SHA-256 on a restored 48.2 MB APFS data image
+and refused a truncated image without creating a target. A separate Ventura
+guest cold-booted from the restored system disk with the original disk and
+archive detached. The data test used macOS tooling and the VM used a local APFS
+clone. The reviewed VaultSync adapter and physical-hardware qualification
+remain open under [#497](https://github.com/ATAC-Helicopter/VaultSync/issues/497).
+
 ## What must work before the first disk beta
 
 Beta 1 must deliver the actual Linux user workflow: acquire an eligible offline
