@@ -21,10 +21,11 @@ executes only the installed controller. Console, target and storage descriptors
 must not reach that process. The controller opens image files read-only as its
 own user; the privileged host never opens its requested image paths.
 
-This first entry is headless. The graphical recovery flow must use the same Core
-client boundary after its presentation/state contract is connected. The ordinary
-application recovery page remains read-only; no placeholder GUI flag constitutes
-an installed controller or an accepted recovery session.
+The installed controller supports a headless console and a graphical mode.
+Both use the same Core recovery client, with the mode set when staging the
+recovery installation. The ordinary desktop can verify an image, prepare a
+selection for the offline wizard and write a preassembled USB image on supported
+hosts. The offline recovery host owns system-disk writes.
 
 ## Installation and boot admission
 

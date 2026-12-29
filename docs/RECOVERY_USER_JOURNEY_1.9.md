@@ -37,9 +37,12 @@ System disk capture and restore run in the independent recovery environment.
 The installed recovery controller and capture console currently run in a
 separately assembled Linux recovery installation. Capture uses the physical
 console, a kernel-read-only offline source and preprovisioned storage on a
-different physical disk. Restore uses a graphical controller and independent
-physical overwrite confirmation. The validation VM is a laboratory installation,
-not a bootable download or an ordinary-user setup procedure.
+different physical disk. Combined recovery media use a graphical wizard for
+restore. A separately staged headless installation can run restore from the
+console. Both restore modes require independent physical overwrite confirmation.
+The [desktop CLI](CLI.md) handles recorded folder backups. The public Beta 3
+assets contain the desktop packages and updater files. A ready-to-use recovery
+medium still needs to be built, verified and made available for the stable release.
 
 Consequently, the complete user journey is not delivered yet. Neither a visible
 wizard nor a passing component test means that a user can recover a computer.

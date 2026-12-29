@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
+using Spectre.Console;
 using VaultSync.CLI;
 using VaultSync.CLI.Commands;
 using VaultSync.Core.Models;
@@ -12,6 +13,10 @@ using Xunit;
 
 namespace VaultSync.Core.Tests;
 
+[CollectionDefinition("CLI console output", DisableParallelization = true)]
+public sealed class CliConsoleOutputCollection;
+
+[Collection("CLI console output")]
 public sealed class CliRestoreCommandTests
 {
     [Fact]
@@ -104,6 +109,8 @@ public sealed class CliRestoreCommandTests
     public async Task JsonRestoreReportsSelectedSnapshotAndOptions()
     {
         using var fixture = RestoreFixture.Create();
+        // Bind Spectre's shared console to the original writer before redirecting stdout.
+        _ = AnsiConsole.Console;
         TextWriter originalOutput = Console.Out;
         using var output = new StringWriter();
         Console.SetOut(output);

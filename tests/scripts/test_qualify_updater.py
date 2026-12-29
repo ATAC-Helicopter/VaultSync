@@ -92,7 +92,7 @@ class UpdaterQualificationTests(unittest.TestCase):
                                          ("x86_64", "macos-intel", "identity"),
                                          ("x86_64", "macos-intel", "signature")):
             with self.subTest(machine=machine, failure=failure), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
+                root = Path(temporary).resolve()
                 assets = root / "assets"
                 assets.mkdir()
                 target = "1.9.0-beta.2"

@@ -1,11 +1,11 @@
 # Pinned amd64 Debian root input for the offline media assembler.
-FROM docker.io/library/debian@sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392
+FROM docker.io/library/debian@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
 
 RUN set -eu; \
     test "$(dpkg --print-architecture)" = amd64; \
     printf '%s\n' \
-      'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261117T000000Z/ trixie main' \
-      'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20261117T000000Z/ trixie-security main' \
+      'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261228T000000Z/ trixie main' \
+      'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20261228T000000Z/ trixie-security main' \
       > /etc/apt/sources.list.d/recovery.list; \
     printf '%s\n' 'Dir::Etc::sourcelist "/etc/apt/sources.list.d/recovery.list";' \
       'Dir::Etc::sourceparts "-";' 'Acquire::https::CaInfo "/run/build-ca.pem";' \
@@ -14,9 +14,10 @@ RUN set -eu; \
     apt-get -o APT::Update::Error-Mode=any update; \
     cd /var/lib/apt/lists; \
     printf '%s\n' \
-      '0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675  snapshot.debian.org_archive_debian_20261117T000000Z_dists_trixie_InRelease' \
-      '49b95cf6911396794b2d12dd5e08c6c22216c7f532d1ac32b74db03c66610d06  snapshot.debian.org_archive_debian-security_20261117T000000Z_dists_trixie-security_InRelease' \
+      'bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870  snapshot.debian.org_archive_debian_20261228T000000Z_dists_trixie_InRelease' \
+      '099cd533bd045ec9ded66f0c7371abaddc999ead1e2def018af6a7a4622c9867  snapshot.debian.org_archive_debian-security_20261228T000000Z_dists_trixie-security_InRelease' \
       | sha256sum -c -; \
+    DEBIAN_FRONTEND=noninteractive apt-get -y --with-new-pkgs --no-install-recommends upgrade; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       systemd-sysv dbus libbpf1 udev linux-image-amd64 initramfs-tools grub-efi-amd64-bin \
       xserver-xorg-core xserver-xorg-input-libinput kbd libfontconfig1 \

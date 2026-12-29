@@ -1,8 +1,9 @@
 # Development status — Recovery Horizon
 
-Current published stable: **1.8.10**, November 15, 2026. The complete supplied
-roadmap was reconciled on October 3, 2026. Existing work IDs remain unchanged;
-the BSC aliases in the supplied document have an explicit crosswalk.
+Current stable is **1.8.11**, published December 10, 2026. The latest public
+preview is [1.9.0 Beta 3](https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.9.0-beta.3).
+The 1.9.0 stable review is [#736](https://github.com/ATAC-Helicopter/VaultSync/pull/736)
+and the combined candidate is in [#941](https://github.com/ATAC-Helicopter/VaultSync/pull/941).
 
 ## Current release and preserved work
 
@@ -10,16 +11,15 @@ The following **1.9.0 development** views were rendered from source `c7f76c86`
 on November 16, 2026, with synthetic demonstration projects. They show desktop
 preparation screens, not qualified boot media or a released system-recovery workflow.
 
-![1.9.0 development Dashboard with history navigation and Disk cloning entry](../images/development/Dashboard.png)
+![1.9.0 development Dashboard with history navigation and Disk cloning entry](https://raw.githubusercontent.com/ATAC-Helicopter/VaultSync/work/1.9-roadmap-realignment/docs/images/development/Dashboard.png)
 
-![1.9.0 development recovery overview with explicit evidence and coverage limits](../images/development/Recovery.png)
+![1.9.0 development recovery overview with explicit evidence and coverage limits](https://raw.githubusercontent.com/ATAC-Helicopter/VaultSync/work/1.9-roadmap-realignment/docs/images/development/Recovery.png)
 
-1.9.0 owns disk capture/validation, bootable media, disk restore and complete
-post-restore evidence. The joint architecture direction was approved on 2026-10-20, while
-all platform/profile and beta release gates remain open. The installed disposable
-3 GiB Debian test completed capture, separate recovery copy, graphical restore,
-full read-back and restored-target-only boot on 2026-11-10; it does not certify
-a shipped user workflow or general Linux support.
+1.9.0 owns disk capture and validation, bootable media, disk restore and
+post-restore evidence. The beta program measured virtual Linux ext4 and Windows
+NTFS profiles with GPT/UEFI and 512-byte logical sectors. Final media and native
+package qualification are still open. Visit [Recovery](Recovery.md) for the
+tested environments and macOS limits.
 
 The implemented resource CLI has moved to **release/1.9.5**. Help, legacy
 handbook and completion belong to **release/1.9.1**, adapted to the command tree
@@ -40,16 +40,15 @@ Measured image bytes, independently observed target restore/read-back, actual
 cold boot, optional application checks and failure-domain assessments are
 different proofs. Application correctness cannot be inferred from matching
 hashes or even a booted OS. The
-[1.9 evidence/semantic scope contract](../RECOVERY_EVIDENCE_SCOPE_1.9.md)
+[1.9 evidence/semantic scope contract](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/RECOVERY_EVIDENCE_SCOPE_1.9.md)
 documents explicit unsupported/stale/not-run outcomes and the future opt-in
 test options without adding a beta requirement or claiming a release.
 
 ## Remaining gates
 
-The joint VS-1910/1917/1918/1919 architecture direction was approved on
-2026-10-20; implementation, security and profile qualification are still open.
-Qualify Capture → Validate → Boot → Restore → Validate on the declared matrix
-before advertising a supported recovery configuration.
+Qualify the final recovery medium through Capture → Validate → Boot → Restore → Validate
+for each advertised profile. Verify final Windows, macOS and Linux packages,
+upgrades from 1.8.11, rollback, signatures and provenance on the selected source.
 Portable, offsite, unified recovery, assurance and BSC follow in their own
 releases. BSC gates cannot block earlier releases. No new individual patch dates
 were invented; the existing family horizon remains planning context.
@@ -82,7 +81,8 @@ record actual work, preserved history and remaining release gates.
 ## Active 1.9.0 workspace
 
 The main working copy stays on `work/1.9-roadmap-realignment`, source of sole
-[1.9.0 PR #736](https://github.com/ATAC-Helicopter/VaultSync/pull/736) into Dev.
+[1.9.0 PR #736](https://github.com/ATAC-Helicopter/VaultSync/pull/736) into Stable.
+Beta promotions use Dev.
 All work intended to ship with 1.9.0 is added there. AGENTS.md, CONTRIBUTING.md
 and the release contract record this context. The protected release/1.9.0 ref
 retains older history and must not be mistaken for the assembled working tree.

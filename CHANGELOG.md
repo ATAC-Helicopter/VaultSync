@@ -30,6 +30,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 - [VS-1917] Recognize the protective MBR written by Windows Setup when inspecting GPT disks for offline recovery.
 - [VS-1994] Use native Avalonia charts for dashboard storage and backup usage.
+- [VS-1994] Align the six Avalonia packages at 12.2.2 and refresh the .NET test SDK and xUnit adapter.
 - [VS-1996] Compress Unity scenes, prefabs and metadata more densely using compatible ZIP archives.
 - [VS-1980] Extend updater compatibility to official transferred repository URLs.
 - [VS-1998] Record interface stalls and recovery outside the UI thread.
@@ -48,6 +49,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 - [BUG-19058] Register the tray icon with the desktop so VaultSync remains accessible when its window is closed.
 - [BUG-19063] Keep snapshots running when exclusion rules with multiple wildcards are expensive to match.
+- [BUG-18168] Return a single JSON document from `prune --json`, including for empty snapshot histories.
 - [BUG-19056] Stage ZIP backups in private application storage to avoid system temporary directory quotas.
 - [BUG-19055] Verify ZIP backup contents against the snapshot stored with the backup and surface real integrity failures.
 - [BUG-19055] Explain denied backup reads and missing verification hashes without offering to delete the backup.
@@ -77,6 +79,8 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 - [VS-1902] Verify release provenance for manifests, packages and updater patches.
 - [VS-1997] Require serviced .NET runtimes and validate every framework included in release packages.
 - [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
+- [VS-1997] Refresh Windows managed dependency patches and the pinned CodeQL workflow.
+- [VS-1906] Update the recovery-media recipe to the December 28 Debian package snapshots.
 - [VS-1997] Reject ambiguous runtime configuration metadata before release package admission. (@ameenalqershi)
 
 ## [1.8.11] - 2026-12-10

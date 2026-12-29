@@ -14,7 +14,7 @@ class Arm64RoundtripTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
+        root = Path(temporary.name).resolve()
         self.source_home = root / "source"
         self.source = "vaultsync-lab-sequoia"
         self.source_dir = self.source_home / "vms" / self.source

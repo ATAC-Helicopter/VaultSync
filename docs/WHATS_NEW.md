@@ -7,7 +7,7 @@
 - The UI watchdog records stalls and recovery from a background thread.
 - Offline recovery retains the measured Linux ext4 and Windows NTFS profiles.
 
-## [1.9.0]
+## [1.9.0] — Stable candidate
 
 ### Recovery Horizon
 
@@ -16,9 +16,10 @@ UEFI recovery medium to restore it. The recovery wizard verifies the image,
 shows the selected destination, asks for separate overwrite confirmation,
 and reads the restored bytes back for verification.
 
-The measured system-disk profiles cover GPT/UEFI with 512-byte sectors and
-Linux ext4 or Windows NTFS. The desktop app and file backups remain available
-on Windows, macOS and Linux. Check the
+The beta program measured GPT/UEFI virtual disks with 512-byte logical sectors
+and Linux ext4 or Windows NTFS. The desktop app and file backups remain available
+on Windows, macOS Intel, macOS Apple Silicon and Linux. APFS system recovery
+remains in development on both Mac architectures. Check the
 [support matrix](../release/disk-support-1.9.0.json) before planning a system
 restore.
 
@@ -35,16 +36,18 @@ or you confirm the replacement. See [Project locations](PROJECT_LOCATIONS.md).
 
 When verification is enabled, ZIP backups are checked against the snapshot they
 contain. Failed parallel archive uploads retry in a single stream before
-publishing a backup. Desktop pages load on first use and keep their state when you navigate away. The dashboard has
+publishing a backup. Snapshot exclusion rules with multiple wildcards can be
+matched without the reported scan timeout. Desktop pages load on first use and
+keep their state when you navigate away. The dashboard has
 simpler storage charts, and Back and Forward remember the pages you visited
 during this session. The tray uses less CPU when the main window is hidden.
 
 ### Updating and recovery limits
 
-Use the verified full installer if the updater cannot verify the installed
-version or package layout. See the [release contract](RELEASE_1.9.0.md) for the
-candidate's qualification and the [changelog](../CHANGELOG.md) for the full
-change list.
+Final packages and the bootable medium are in qualification. Stable upgrade
+tests use the published 1.8.11 packages. Use the verified full installer if
+the updater cannot verify the installed version or package layout. See the
+[release contract](RELEASE_1.9.0.md) and [changelog](../CHANGELOG.md).
 
 ## [1.9.0-beta.2]
 

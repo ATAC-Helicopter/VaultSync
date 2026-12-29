@@ -45,6 +45,18 @@ protected release identity.
   [support matrix](../release/disk-support-1.9.0.json) records measured virtual
   GPT/UEFI ext4 and NTFS 512-byte profiles. The 4096-byte profiles are candidates,
   and macOS APFS system recovery remains outside the qualified scope.
+- Build the distributable recovery medium from the frozen source and reviewed
+  Debian inputs. Bind its digest, package inventory and provenance to the final
+  asset, and verify capture, cancellation and graphical restore through a
+  target-only cold boot for both advertised profiles. Qualify the separate
+  headless restore mode before advertising console recovery support.
+- Audit the final media package inventory against current Debian security
+  advisories. The updated recipe pins the Debian 2026-12-28 main and security
+  snapshots. Their amd64 indexes match the published SHA-256 metadata, and the
+  security index contains Linux 6.12.122-1, which includes the fix for
+  [DSA-6688-1](https://security-tracker.debian.org/tracker/DSA-6688-1). The
+  updated recipe needs a clean build and boot test. Verify the supported rsync
+  build used by each installer or supplied by its platform.
 - Validate the daily installation-count notice, opt-out and staging receiver
   before enabling collection. See [Product diagnostics](PRODUCT_DIAGNOSTICS.md).
 - Select the approved release identity and reconcile metadata, changelog and

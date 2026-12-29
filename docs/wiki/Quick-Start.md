@@ -10,7 +10,7 @@ every page, see [Guided tour](Guided-Tour.md).
 - Open **Settings → General** and use **Add location** for each parent folder to scan.
 - In versions before 1.9.0, set **Projects root** instead.
 - Register the projects you want to protect from the discovery results.
-- See [Project locations](../PROJECT_LOCATIONS.md) for ordering and source changes.
+- See [Project locations](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/PROJECT_LOCATIONS.md) for ordering and source changes.
 
 ## 2) Choose a destination
 

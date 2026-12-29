@@ -299,7 +299,10 @@ namespace VaultSync.CLI.Commands
             var snaps = repo.GetSnapshotsForProject(proj.Id).ToList();
             if (snaps.Count == 0)
             {
-                AnsiConsole.MarkupLine("[yellow]No snapshots to prune[/].");
+                if (s.Json)
+                    WritePruneJson(proj.Name, 0, [], s.DryRun);
+                else
+                    AnsiConsole.MarkupLine("[yellow]No snapshots to prune[/].");
                 return Task.FromResult(0);
             }
 
@@ -325,7 +328,8 @@ namespace VaultSync.CLI.Commands
             if (planned.Count == 0 || s.DryRun) return Task.FromResult(0);
 
             (int snapshots, int files) = repo.DeleteSnapshotsById(proj.Id, planned);
-            AnsiConsole.MarkupLine($"[green]Pruned[/] snapshots: {snapshots}, files: {files}");
+            if (!s.Json)
+                AnsiConsole.MarkupLine($"[green]Pruned[/] snapshots: {snapshots}, files: {files}");
             return Task.FromResult(0);
         }
 
