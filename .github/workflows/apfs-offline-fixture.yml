@@ -43,8 +43,13 @@ jobs:
           from pathlib import Path
 
           def run(*args, check=True):
-              return subprocess.run([str(x) for x in args], check=check,
-                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+              result = subprocess.run([str(x) for x in args], check=False,
+                                      stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+              if result.returncode and check:
+                  print(result.stdout.decode(errors="replace"))
+                  print(result.stderr.decode(errors="replace"))
+                  result.check_returncode()
+              return result
 
           def hdi(*args):
               return run("/usr/bin/hdiutil", *args).stdout
@@ -86,16 +91,37 @@ jobs:
           with tempfile.TemporaryDirectory(prefix="vaultsync-apfs-ci-") as tmp:
               work = Path(tmp).resolve()
               volume_name = "VSFixture-" + os.environ["GITHUB_RUN_ID"]
-              dmg = work / "fixture.dmg"
               raw = work / "source.raw"
               capture = work / "image.vsapfs"
               restored = work / "restored.raw"
               marker = "VaultSync isolated APFS fixture\n"
-              hdi("create", "-size", "512m", "-layout", "GPTSPUD", "-fs", "APFS",
-                  "-volname", volume_name, "-format", "UDRW", dmg)
-              inspect_mount(dmg, True, lambda mount: (mount / "marker.txt").write_text(marker))
-              hdi("convert", dmg, "-format", "UDTO", "-o", work / "converted")
-              (work / "converted.cdr").rename(raw)
+              # Format only a newly allocated raw file backed by a disposable
+              # disk image. diskutil generates a full GPT with its EFI partition.
+              assert not raw.exists()
+              with raw.open("xb") as stream:
+                  stream.truncate(1024 * 1024 * 1024)
+              data = plistlib.loads(hdi("attach", "-nomount", "-plist",
+                                        "-imagekey", "diskimage-class=CRawDiskImage", raw))
+              devices = [e["dev-entry"] for e in data["system-entities"]
+                         if re.fullmatch(r"/dev/disk[0-9]+", e.get("dev-entry", ""))]
+              assert len(devices) == 1, devices
+              device = devices[0]
+              # Independently confirm that the device belongs to this exact
+              # temporary image before any partitioning operation.
+              images = plistlib.loads(hdi("info", "-plist"))["images"]
+              matches = [i for i in images if i.get("image-path") == str(raw)]
+              assert len(matches) == 1, matches
+              assert any(e.get("dev-entry") == device
+                         for e in matches[0]["system-entities"])
+              mount = Path("/Volumes") / volume_name
+              assert not mount.exists()
+              try:
+                  run("/usr/sbin/diskutil", "partitionDisk", device, "GPT", "APFS",
+                      volume_name, "R")
+                  assert mount.is_mount(), mount
+                  (mount / "marker.txt").write_text(marker)
+              finally:
+                  hdi("detach", device)
               with raw.open("rb") as stream:
                   stream.seek(512)
                   gpt = stream.read(92)
