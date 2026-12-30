@@ -231,6 +231,17 @@ class UpdaterQualificationTests(unittest.TestCase):
             self.assertEqual(2, uninstall.call_count)
             self.assertEqual(b"released", assembly.read_bytes())
 
+    def test_windows_payload_ignores_renumbered_inno_bookkeeping_at_install_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            install = Path(temporary)
+            for name in ("unins000.dat", "unins001.exe", "Unins123.msg", "VaultSync.UI.dll"):
+                (install / name).touch()
+            tools = install / "tools"
+            tools.mkdir()
+            (tools / "unins002.exe").touch()
+            self.assertEqual({"VaultSync.UI.dll", str(Path("tools") / "unins002.exe")},
+                             set(qualify_updater.windows_payload(install)))
+
     def test_debian_downgrade_requires_explicit_rollback_and_checks_installed_version(self):
         package = Path("previous.deb")
         with mock.patch.object(qualify_updater.subprocess, "run") as install, \

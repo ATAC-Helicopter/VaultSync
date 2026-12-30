@@ -10,6 +10,7 @@ import json
 import os
 import platform
 import plistlib
+import re
 import shutil
 import signal
 import subprocess
@@ -29,6 +30,7 @@ HELPER_LOG = "patch-helper.log"
 SENTINEL_NAME = "qualification-sentinel.txt"
 SENTINEL_CONTENT = "user data must survive"
 USER_DATA_PRESERVED = "external user data preserved"
+INNO_BOOKKEEPING = re.compile(r"unins[0-9]{3}\.(?:dat|exe|msg)", re.IGNORECASE)
 
 
 def sha256(path):
@@ -316,16 +318,23 @@ def installer_asset(args, name):
 
 
 def windows_payload(root):
-    bookkeeping = {"unins000.dat", "unins000.exe", "unins000.msg"}
-    return {name: digest for name, digest in snapshot(root).items() if name.lower() not in bookkeeping}
+    return {name: digest for name, digest in snapshot(root).items()
+            if not INNO_BOOKKEEPING.fullmatch(name)}
 
 
-def uninstall_windows(install):
+def uninstall_windows(install, log):
     uninstallers = list(install.glob("unins*.exe"))
     if len(uninstallers) != 1 or not uninstallers[0].is_file() or uninstallers[0].is_symlink():
         raise RuntimeError("Expected one uninstaller under the disposable installation")
-    subprocess.run([str(uninstallers[0]), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+    uninstaller = uninstallers[0]
+    subprocess.run([str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log}"],
                    check=True, timeout=180)
+    # Inno's temporary uninstaller removes the original executable after it returns.
+    deadline = time.monotonic() + 30
+    while uninstaller.exists():
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Windows uninstaller did not finish removing its executable")
+        time.sleep(0.1)
 
 
 def qualify_windows_setup(args, root, candidate, env):
@@ -336,12 +345,12 @@ def qualify_windows_setup(args, root, candidate, env):
     if before["VaultSync.UI.dll"] == sha256(install / "VaultSync.UI.dll"):
         raise RuntimeError("Windows setup did not replace the application assembly")
     smoke_startup(install, "Windows", env)
-    uninstall_windows(install)
+    uninstall_windows(install, args.evidence / "upgrade-uninstall.log")
     install_windows(root / "base-setup.exe", install, args.evidence / "rollback-install.log")
     if windows_payload(install) != before:
         raise RuntimeError("Windows rollback did not restore the released payload")
     smoke_startup(install, "Windows", env)
-    uninstall_windows(install)
+    uninstall_windows(install, args.evidence / "rollback-uninstall.log")
 
 
 def install_debian(package, version, *, rollback=False):

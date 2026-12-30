@@ -49,5 +49,12 @@ Root: HKCR; Subkey: "VaultSync.EncryptedBackup"; ValueType: string; ValueName: "
 Root: HKCR; Subkey: "VaultSync.EncryptedBackup\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKCR; Subkey: "VaultSync.EncryptedBackup\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
+[InstallDelete]
+; Managed assemblies removed from the 1.9.0 application payload.
+Type: files; Name: "{app}\Avalonia.Fonts.Inter.dll"
+Type: files; Name: "{app}\LiveChartsCore.SkiaSharpView.Avalonia.dll"
+Type: files; Name: "{app}\LiveChartsCore.SkiaSharpView.dll"
+Type: files; Name: "{app}\LiveChartsCore.dll"
+
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\tools"

@@ -48,6 +48,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 ### Fixed
 
+- [VS-1980] Require the full installer when a patch would leave obsolete application files behind, and remove the obsolete chart and font libraries during Windows upgrades.
 - [BUG-19058] Register the tray icon with the desktop so VaultSync remains accessible when its window is closed.
 - [BUG-19063] Keep snapshots running when exclusion rules with multiple wildcards are expensive to match.
 - [BUG-18168] Return a single JSON document from `prune --json`, including for empty snapshot histories.
