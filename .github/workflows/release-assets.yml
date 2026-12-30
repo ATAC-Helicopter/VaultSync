@@ -1003,7 +1003,7 @@ jobs:
           python scripts/qualify_updater.py --assets updater-assets \
             --previous "$PREVIOUS_VERSION" --target "$TARGET_VERSION" \
             --evidence updater-evidence/installer --installer-only \
-            --release-manifest "$manifest" --source-commit "$GITHUB_SHA"
+            --source-commit "$GITHUB_SHA"
       - name: Exercise released updater and candidate installer
         if: ${{ inputs.target_version != '1.9.0' || matrix.patch }}
         shell: bash

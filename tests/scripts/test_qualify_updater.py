@@ -183,22 +183,27 @@ class UpdaterQualificationTests(unittest.TestCase):
             name = "VaultSync-Setup-1.9.0.exe"
             package = root / name
             package.write_bytes(b"candidate")
+            manifest_path = root / "vaultsync-release-manifest.json"
             args = argparse.Namespace(assets=root, previous="1.8.11", target="1.9.0",
-                                      source_commit="a" * 40, release_manifest=root / "manifest.json")
+                                      source_commit="a" * 40, installer_only=True)
             manifest = {"schemaVersion": 1, "release": {"repository": qualify_updater.REPOSITORY, "channel": "stable",
                         "version": args.target, "tag": "v1.9.0", "commit": args.source_commit,
                         "compatiblePredecessors": [args.previous]}, "assets": [{
                             "name": name, "sizeBytes": package.stat().st_size,
                             "sha256": qualify_updater.sha256(package)}]}
-            args.release_manifest.write_text(json.dumps(manifest))
-            self.assertEqual(package.resolve(), qualify_updater.installer_asset(args, name))
-            args.source_commit = "b" * 40
-            with self.assertRaisesRegex(ValueError, "identity"):
-                qualify_updater.installer_asset(args, name)
-            args.source_commit = "a" * 40
-            package.write_bytes(b"modified!")
-            with self.assertRaisesRegex(ValueError, "integrity"):
-                qualify_updater.installer_asset(args, name)
+            manifest_path.write_text(json.dumps(manifest))
+            with mock.patch.object(qualify_updater, "INSTALLER_MANIFEST", manifest_path):
+                self.assertEqual(package.resolve(), qualify_updater.installer_asset(args, name))
+                args.source_commit = "b" * 40
+                with self.assertRaisesRegex(ValueError, "identity"):
+                    qualify_updater.installer_asset(args, name)
+                args.source_commit = "a" * 40
+                package.write_bytes(b"modified!")
+                with self.assertRaisesRegex(ValueError, "integrity"):
+                    qualify_updater.installer_asset(args, name)
+                manifest_path.unlink()
+                with self.assertRaisesRegex(ValueError, "regular workspace file"):
+                    qualify_updater.installer_asset(args, name)
 
     def test_candidate_installer_name_is_matched_literally(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -274,8 +279,7 @@ class UpdaterQualificationTests(unittest.TestCase):
                 package.write_bytes(b"installer")
                 evidence = root / "evidence"
                 args = argparse.Namespace(assets=root, previous="1.8.11", target="1.9.0", evidence=evidence,
-                                          installer_only=True, release_manifest=root / "manifest.json",
-                                          source_commit="a" * 40)
+                                          installer_only=True, source_commit="a" * 40)
                 with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
                                                  "GH_TOKEN": "test-token"}), \
                         mock.patch.object(qualify_updater.platform, "system", return_value=system), \

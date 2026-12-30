@@ -30,7 +30,8 @@ HELPER_LOG = "patch-helper.log"
 SENTINEL_NAME = "qualification-sentinel.txt"
 SENTINEL_CONTENT = "user data must survive"
 USER_DATA_PRESERVED = "external user data preserved"
-INNO_BOOKKEEPING = re.compile(r"unins[0-9]{3}\.(?:dat|exe|msg)", re.IGNORECASE)
+INNO_BOOKKEEPING = re.compile(r"unins\d{3}\.(?:dat|exe|msg)", re.ASCII | re.IGNORECASE)
+INSTALLER_MANIFEST = Path("updater-manifest/vaultsync-release-manifest.json")
 
 
 def sha256(path):
@@ -262,8 +263,8 @@ def qualify_macos_dmg(args):
         install = prepare_base(root, args.previous, "Darwin", suffix)
         profile = root / "profile"
         profile.mkdir()
-        sentinel = profile / SENTINEL_NAME
-        sentinel.write_text(SENTINEL_CONTENT)
+        profile_marker = profile / SENTINEL_NAME
+        profile_marker.write_text(SENTINEL_CONTENT)
         env = dict(os.environ, VAULTSYNC_CONFIG_DIR=str(profile))
         env.pop("GH_TOKEN", None)
         smoke_startup(install, "Darwin", env)
@@ -289,7 +290,7 @@ def qualify_macos_dmg(args):
         if snapshot(install) != before:
             raise RuntimeError("Rollback changed the released app bundle")
         smoke_startup(install, "Darwin", env)
-        if sentinel.read_text() != SENTINEL_CONTENT:
+        if profile_marker.read_text() != SENTINEL_CONTENT:
             raise RuntimeError("DMG replacement or rollback changed user data sentinel")
         evidence["checks"].extend(["candidate DMG replaced the released bundle and started",
                                    "released app restored byte for byte and restarted",
@@ -302,8 +303,10 @@ def installer_asset(args, name):
     if len(matches) != 1 or not matches[0].is_file() or matches[0].is_symlink():
         raise ValueError(f"Expected one regular candidate asset: {name}")
     asset = matches[0]
-    if getattr(args, "release_manifest", None) is not None:
-        manifest = json.loads(args.release_manifest.read_text(encoding="utf-8-sig"))
+    if getattr(args, "installer_only", False):
+        if INSTALLER_MANIFEST.parent.is_symlink() or INSTALLER_MANIFEST.is_symlink() or not INSTALLER_MANIFEST.is_file():
+            raise ValueError("Expected the canonical installer manifest as a regular workspace file")
+        manifest = json.loads(INSTALLER_MANIFEST.read_text(encoding="utf-8-sig"))
         release = manifest["release"]
         if (manifest["schemaVersion"] != 1 or release["repository"] != REPOSITORY or release["channel"] != "stable"
                 or release["version"] != args.target or release["tag"] != f"v{args.target}"
@@ -393,8 +396,8 @@ def qualify_full_installer(args, system):
     with qualification_workspace(args.evidence) as root:
         profile = root / "profile"
         profile.mkdir()
-        sentinel = profile / SENTINEL_NAME
-        sentinel.write_text(SENTINEL_CONTENT)
+        profile_marker = profile / SENTINEL_NAME
+        profile_marker.write_text(SENTINEL_CONTENT)
         env = dict(os.environ, VAULTSYNC_CONFIG_DIR=str(profile),
                    XDG_CONFIG_HOME=str(root / "xdg-config"), XDG_DATA_HOME=str(root / "xdg-data"))
         for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
@@ -408,7 +411,7 @@ def qualify_full_installer(args, system):
             qualify_windows_setup(args, root, candidate, env)
         else:
             qualify_debian(args, root, candidate, suffix, env)
-        if sentinel.read_text() != SENTINEL_CONTENT:
+        if profile_marker.read_text() != SENTINEL_CONTENT:
             raise RuntimeError("Installer upgrade or rollback changed the external user data")
     return {"platform": system, "mode": "installer", "architecture": architecture,
             "previous": args.previous, "target": args.target, "archiveSha256": sha256(candidate),
@@ -429,8 +432,8 @@ def qualify(args):
     if dmg_only or installer_only:
         if dmg_only and system != "Darwin":
             raise RuntimeError("DMG upgrade qualification requires macOS")
-        if installer_only and (args.release_manifest is None or args.source_commit is None):
-            raise ValueError("Installer qualification requires the canonical manifest and source commit")
+        if installer_only and args.source_commit is None:
+            raise ValueError("Installer qualification requires the source commit")
         args.evidence.mkdir(parents=True, exist_ok=True)
         evidence = qualify_full_installer(args, system)
         if installer_only:
@@ -468,8 +471,8 @@ def qualify_patch(args, system, suffix, archive, manifest_path, manifest):
         (root / "xdg-data").mkdir()
         profile = root / "profile"
         profile.mkdir()
-        sentinel = profile / SENTINEL_NAME
-        sentinel.write_text(SENTINEL_CONTENT)
+        profile_marker = profile / SENTINEL_NAME
+        profile_marker.write_text(SENTINEL_CONTENT)
         before = snapshot(install)
         reject_invalid_patches(root, helper, (archive, manifest_path, manifest), install, env, evidence, before)
         apply_after_parent_exit(helper, archive, manifest_path, install, env, before)
@@ -477,7 +480,7 @@ def qualify_patch(args, system, suffix, archive, manifest_path, manifest):
         evidence["checks"].append("released helper waited for parent and installed every verified file")
         smoke_startup(install, system, env)
         evidence["checks"].append("updated application started and remained running")
-        if sentinel.read_text() != SENTINEL_CONTENT:
+        if profile_marker.read_text() != SENTINEL_CONTENT:
             raise RuntimeError("Update changed user data sentinel")
         evidence["checks"].append(USER_DATA_PRESERVED)
         qualify_installer(args, root, base, system, suffix, manifest, evidence)
@@ -495,7 +498,6 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--macos-dmg-only", action="store_true")
     mode.add_argument("--installer-only", action="store_true")
-    parser.add_argument("--release-manifest", type=Path)
     parser.add_argument("--source-commit")
     options = parser.parse_args(argv)
     try:
