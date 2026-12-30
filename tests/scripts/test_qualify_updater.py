@@ -242,6 +242,16 @@ class UpdaterQualificationTests(unittest.TestCase):
             self.assertEqual({"VaultSync.UI.dll", str(Path("tools") / "unins002.exe")},
                              set(qualify_updater.windows_payload(install)))
 
+    def test_windows_uninstaller_uses_an_absolute_log_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            install = Path(temporary)
+            uninstaller = install / "unins001.exe"
+            uninstaller.touch()
+            log = Path("evidence") / "uninstall.log"
+            with mock.patch.object(qualify_updater.subprocess, "run", side_effect=lambda *a, **kw: uninstaller.unlink()) as run:
+                qualify_updater.uninstall_windows(install, log)
+            self.assertIn(f"/LOG={log.resolve()}", run.call_args.args[0])
+
     def test_debian_downgrade_requires_explicit_rollback_and_checks_installed_version(self):
         package = Path("previous.deb")
         with mock.patch.object(qualify_updater.subprocess, "run") as install, \

@@ -90,7 +90,7 @@ def download_base(version, name, destination):
 def install_windows(installer, destination, log):
     result = subprocess.run(
         [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-         f"/DIR={destination}", f"/LOG={log}"], timeout=180)
+         f"/DIR={destination}", f"/LOG={log.resolve()}"], timeout=180)
     if result.returncode != 0:
         raise RuntimeError(f"Windows installer failed: {result.returncode}")
 
@@ -327,7 +327,7 @@ def uninstall_windows(install, log):
     if len(uninstallers) != 1 or not uninstallers[0].is_file() or uninstallers[0].is_symlink():
         raise RuntimeError("Expected one uninstaller under the disposable installation")
     uninstaller = uninstallers[0]
-    subprocess.run([str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log}"],
+    subprocess.run([str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log.resolve()}"],
                    check=True, timeout=180)
     # Inno's temporary uninstaller removes the original executable after it returns.
     deadline = time.monotonic() + 30
