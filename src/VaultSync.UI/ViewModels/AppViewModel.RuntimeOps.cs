@@ -550,7 +550,7 @@ namespace VaultSync.UI.ViewModels
 
         private async Task RefreshMetadataNowAsync()
         {
-            AppConfig cfg = await Task.Run(_configStore.Load);
+            AppConfig cfg = await Task.Run(_configStore.Load, CancellationToken.None);
             if (!cfg.Backups.EnableMetadataSync)
             {
                 Console.WriteLine("[MetadataSync] Refresh skipped: metadata sync disabled.");
@@ -560,7 +560,8 @@ namespace VaultSync.UI.ViewModels
             Console.WriteLine("[MetadataSync] Manual refresh started.");
             bool refreshNeeded = false;
 
-            var locations = await Task.Run(() => ProjectDiscoveryService.DistinctMetadataRoots(cfg).ToArray());
+            var locations = await Task.Run(
+                () => ProjectDiscoveryService.DistinctMetadataRoots(cfg).ToArray(), CancellationToken.None);
             foreach (var location in locations)
             {
                 MetadataSyncOptions options = new MetadataSyncOptions(

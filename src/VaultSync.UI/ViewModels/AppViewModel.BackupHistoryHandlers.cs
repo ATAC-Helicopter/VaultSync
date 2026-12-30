@@ -2262,7 +2262,7 @@ namespace VaultSync.UI.ViewModels
             string? cleanupError = null;
             try
             {
-                using var sourceLease = await Task.Run(() => _repo.AcquireSource(project));
+                using var sourceLease = await Task.Run(() => _repo.AcquireSource(project), applyCancellation.Token);
                 await Task.Run(
                     () => RestoreExecutionService.RestoreAsync(
                         sandboxPath,
@@ -2771,7 +2771,7 @@ namespace VaultSync.UI.ViewModels
                 }
 
                 using var restoreLease = selectedRestoreMode == ProjectRestoreMode.Sandbox
-                    ? null : await Task.Run(() => _repo.AcquireSource(restoreProject));
+                    ? null : await Task.Run(() => _repo.AcquireSource(restoreProject), restoreCancellation.Token);
                 Task RunRestoreAsync(string? encryptionPassword) => Task.Run(
                     () => RestoreExecutionService.RestoreAsync(
                         backupFullPath,
