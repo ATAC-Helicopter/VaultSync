@@ -35,6 +35,12 @@ or you confirm the replacement. See [Project locations](PROJECT_LOCATIONS.md).
 
 ### Backup integrity and everyday use
 
+Choose the backup format, ZIP compression and default protection independently
+in **Settings → Backups**. Portable ZIP AES protects file contents and opens in
+VaultSync or AES-compatible ZIP tools. VaultSync `.vse` encrypts file names and
+contents, and opens in VaultSync with the original password. See the
+[backup encryption guide](wiki/Encryption.md) for password setup and rotation.
+
 When verification is enabled, ZIP backups are checked against the snapshot they
 contain. Failed parallel archive uploads retry in a single stream before
 publishing a backup. Snapshot exclusion rules with multiple wildcards can be

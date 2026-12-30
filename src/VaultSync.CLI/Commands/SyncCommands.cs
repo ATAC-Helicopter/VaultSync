@@ -205,7 +205,7 @@ namespace VaultSync.CLI.Commands
                 ?? throw new DirectoryNotFoundException(
                     $"The stored data for backup {backup.Id} is unavailable at its recorded destination.");
             if (backup.IsEncrypted ||
-                File.Exists(Path.Combine(sourceRoot, BackupArchiveCryptoService.EncryptedArchiveFileName)) ||
+                BackupArchiveCryptoService.FindEncryptedArchive(sourceRoot) is not null ||
                 File.Exists(Path.Combine(sourceRoot, BackupArchiveCryptoService.PlainArchiveFileName)))
             {
                 throw new NotSupportedException(

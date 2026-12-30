@@ -107,6 +107,7 @@ namespace VaultSync.Core.Config
             }
         }
         public bool   UseCompression        { get; set; } = false;
+        public BackupArchiveCompression ArchiveCompression { get; set; } = BackupArchiveCompression.Automatic;
         /// <summary>
         /// When true, rsync can use its delta-transfer algorithm on macOS/Linux.
         /// Windows backups (robocopy) are unaffected.
@@ -173,6 +174,7 @@ namespace VaultSync.Core.Config
     public sealed class BackupEncryptionConfig
     {
         public bool Enabled { get; set; } = false;
+        public BackupProtectionFormat Format { get; set; } = BackupProtectionFormat.VaultSync;
         /// <summary>
         /// Reference to secure-store entry; no plaintext password is persisted in config.
         /// </summary>

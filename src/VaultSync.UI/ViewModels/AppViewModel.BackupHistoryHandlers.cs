@@ -1521,8 +1521,7 @@ namespace VaultSync.UI.ViewModels
             if (string.IsNullOrWhiteSpace(projectRoot))
                 return RestoreBackupPreparation.Failure;
 
-            string encryptedArchivePath = Path.Combine(backupFullPath, BackupArchiveCryptoService.EncryptedArchiveFileName);
-            bool isEncrypted = backup.IsEncrypted || File.Exists(encryptedArchivePath);
+            bool isEncrypted = backup.IsEncrypted || BackupArchiveCryptoService.FindEncryptedArchive(backupFullPath) is not null;
 
             return new RestoreBackupPreparation(
                 true,

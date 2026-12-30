@@ -94,6 +94,7 @@ public sealed class BackupService(
         public required IAppConfigStore ConfigStore { get; init; }
         public string? EncryptionPassword { get; init; }
         public required BackupEncryptionConfig EncryptionConfig { get; init; }
+        public BackupArchiveCompression ArchiveCompression { get; init; }
         public CancellationToken CancellationToken { get; init; }
     }
 
@@ -445,10 +446,12 @@ public sealed class BackupService(
                string.Equals(
                    checkpoint.ArtifactFileName,
                    BackupArchiveCryptoService.EncryptedArchiveFileName,
+                   StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(checkpoint.ArtifactFileName, BackupArchiveCryptoService.PortableEncryptedArchiveFileName,
                    StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string? TryFindResumableArchiveBackupFolder(string candidateDestDir, string sourceFingerprint)
+    private static string? TryFindResumableArchiveBackupFolder(string candidateDestDir, string sourceFingerprint, string artifactFileName)
     {
         string? projectDir = Path.GetDirectoryName(candidateDestDir);
         if (string.IsNullOrWhiteSpace(projectDir) || !Directory.Exists(projectDir))
@@ -462,6 +465,7 @@ public sealed class BackupService(
             .Where(item => item.Checkpoint is not null
                            && string.Equals(item.Checkpoint.Mode, "archive", StringComparison.OrdinalIgnoreCase)
                            && string.Equals(item.Checkpoint.SourceFingerprint, sourceFingerprint, StringComparison.Ordinal)
+                           && string.Equals(item.Checkpoint.ArtifactFileName, artifactFileName, StringComparison.OrdinalIgnoreCase)
                            && IsResumableArchiveBackup(item.Dir))
             .OrderByDescending(item => item.Checkpoint!.LastUpdatedUtc)
             .Select(item => item.Dir)
@@ -1054,7 +1058,7 @@ public sealed class BackupService(
             if (skipIfNoChanges &&
                 !reuseSnapshotId.HasValue &&
                 outcome is { Added: 0, Modified: 0, Deleted: 0 } &&
-                HasUsableBackupForDestination(project.Id, backupRoot))
+                HasUsableBackupForDestination(project.Id, backupRoot, encryptionRequested, encryptionConfig.Format))
             {
                 // No output folder exists yet. Discard only the snapshot created for this run.
                 pending.Discard();
@@ -1173,6 +1177,7 @@ public sealed class BackupService(
                     ConfigStore = _configStore,
                     EncryptionPassword = encryptionPassword,
                     EncryptionConfig = encryptionConfig,
+                    ArchiveCompression = configSnapshot.Backups.ArchiveCompression,
                     CancellationToken = linkedToken
                 });
                 backupFolderUsed = archiveResult.BackupFolder;
@@ -1304,7 +1309,7 @@ public sealed class BackupService(
         try
         {
             _repo.VerifySource(project);
-            EnsureBackupDataReadyForCommit(backupFolderUsed, useArchiveMode, backupIsEncrypted);
+            EnsureBackupDataReadyForCommit(backupFolderUsed, useArchiveMode, backupIsEncrypted, encryptionConfig.Format);
         }
         catch
         {
@@ -1413,7 +1418,8 @@ public sealed class BackupService(
     private static void EnsureBackupDataReadyForCommit(
         string backupFolder,
         bool useArchiveMode,
-        bool isEncrypted)
+        bool isEncrypted,
+        BackupProtectionFormat format)
     {
         if (!Directory.Exists(backupFolder))
         {
@@ -1425,7 +1431,7 @@ public sealed class BackupService(
             return;
 
         string artifactName = isEncrypted
-            ? BackupArchiveCryptoService.EncryptedArchiveFileName
+            ? BackupArchiveCryptoService.GetEncryptedArchiveFileName(format)
             : BackupArchiveCryptoService.PlainArchiveFileName;
         string artifactPath = Path.Combine(backupFolder, artifactName);
         if (!File.Exists(artifactPath) || new FileInfo(artifactPath).Length <= 0)
@@ -1836,8 +1842,9 @@ public sealed class BackupService(
         string[] allFiles = filesForBackup?.ToArray() ?? BuildFilteredFileList(sourceDir, filter, ct);
         int archiveTotalFiles = totalFiles > 0 ? totalFiles : allFiles.Length;
         bool encryptBeforeUpload = !string.IsNullOrWhiteSpace(encryptionPassword);
+        bool portableZip = encryptBeforeUpload && encryptionConfig.Format == BackupProtectionFormat.PortableZipAes;
         string artifactFileName = encryptBeforeUpload
-            ? BackupArchiveCryptoService.EncryptedArchiveFileName
+            ? BackupArchiveCryptoService.GetEncryptedArchiveFileName(encryptionConfig.Format)
             : BackupArchiveCryptoService.PlainArchiveFileName;
 
         string workingDestDir = destDir;
@@ -1853,7 +1860,7 @@ public sealed class BackupService(
                 LastUpdatedUtc: DateTime.UtcNow,
                 ArtifactFileName: artifactFileName);
 
-            string? resumableDir = TryFindResumableArchiveBackupFolder(destDir, fingerprint);
+            string? resumableDir = TryFindResumableArchiveBackupFolder(destDir, fingerprint, artifactFileName);
             if (!string.IsNullOrWhiteSpace(resumableDir) &&
                 !string.Equals(resumableDir, destDir, StringComparison.OrdinalIgnoreCase))
             {
@@ -1938,7 +1945,9 @@ public sealed class BackupService(
                     ct.ThrowIfCancellationRequested();
 
                     string relative = Path.GetRelativePath(sourceDir, filePath);
-                    CompressionLevel compressionLevel = ResolveArchiveCompressionLevel(filePath);
+                    CompressionLevel compressionLevel = portableZip
+                        ? CompressionLevel.NoCompression
+                        : ResolveArchiveCompressionLevel(filePath, request.ArchiveCompression);
                     ZipArchiveEntry entry = zip.CreateEntry(relative, compressionLevel);
 
                     try
@@ -2076,7 +2085,8 @@ public sealed class BackupService(
                         localTempRoot,
                         encryptionPassword!,
                         encryptionConfig,
-                        ct);
+                        ct,
+                        request.ArchiveCompression);
                 localArchive = encryptionResult.EncryptedArchivePath;
                 descriptor = encryptionResult.Descriptor;
             }
@@ -2435,8 +2445,14 @@ public sealed class BackupService(
         }
     }
 
-    internal static CompressionLevel ResolveArchiveCompressionLevel(string filePath)
+    internal static CompressionLevel ResolveArchiveCompressionLevel(string filePath) =>
+        ResolveArchiveCompressionLevel(filePath, BackupArchiveCompression.Automatic);
+
+    internal static CompressionLevel ResolveArchiveCompressionLevel(string filePath, BackupArchiveCompression compression)
     {
+        if (compression == BackupArchiveCompression.None)
+            return CompressionLevel.NoCompression;
+
         string ext = Path.GetExtension(filePath);
         if (string.IsNullOrWhiteSpace(ext))
             return CompressionLevel.Fastest;
@@ -2444,7 +2460,7 @@ public sealed class BackupService(
         if (ArchiveNoCompressionExtensions.Contains(ext))
             return CompressionLevel.NoCompression;
 
-        if (ArchiveOptimalCompressionExtensions.Contains(ext))
+        if (compression == BackupArchiveCompression.Automatic && ArchiveOptimalCompressionExtensions.Contains(ext))
             return CompressionLevel.Optimal;
 
         return CompressionLevel.Fastest;
@@ -3159,7 +3175,8 @@ public sealed class BackupService(
         return Path.Combine(projectBackupRoot, $"{folderName}-{Guid.NewGuid():N}");
     }
 
-    private bool HasUsableBackupForDestination(int projectId, string backupRoot)
+    private bool HasUsableBackupForDestination(int projectId, string backupRoot, bool encryptionRequested,
+        BackupProtectionFormat protectionFormat)
     {
         List<Backup> backups;
         try
@@ -3172,7 +3189,7 @@ public sealed class BackupService(
             return false;
         }
 
-        foreach (Backup backup in backups)
+        foreach (Backup backup in backups.OrderByDescending(backup => backup.CreatedUtc).ThenByDescending(backup => backup.Id))
         {
             string root = string.IsNullOrWhiteSpace(backup.DestinationPath)
                 ? backupRoot
@@ -3183,8 +3200,15 @@ public sealed class BackupService(
             string backupPath = Path.IsPathRooted(backup.Path)
                 ? backup.Path
                 : Path.Combine(root, backup.Path);
-            if (DirectoryHasBackupContent(backupPath))
-                return true;
+            if (!DirectoryHasBackupContent(backupPath))
+                continue;
+
+            string? encryptedArchive = BackupArchiveCryptoService.FindEncryptedArchive(backupPath);
+            if (encryptionRequested)
+                return File.Exists(encryptedArchive) && string.Equals(Path.GetFileName(encryptedArchive),
+                    BackupArchiveCryptoService.GetEncryptedArchiveFileName(protectionFormat), StringComparison.Ordinal);
+
+            return !backup.IsEncrypted && encryptedArchive is null;
         }
 
         return false;

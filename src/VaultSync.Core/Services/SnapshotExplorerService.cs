@@ -696,8 +696,8 @@ public sealed class SnapshotExplorerService
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException($"Backup folder '{backupRoot}' does not exist.");
 
-        string encryptedArchivePath = Path.Combine(root, BackupArchiveCryptoService.EncryptedArchiveFileName);
-        if (File.Exists(encryptedArchivePath))
+        string? encryptedArchivePath = BackupArchiveCryptoService.FindEncryptedArchive(root);
+        if (encryptedArchivePath is not null)
             return new BackupSource(SnapshotExplorerSourceKind.EncryptedArchive, encryptedArchivePath);
 
         string archivePath = Path.Combine(root, BackupArchiveCryptoService.PlainArchiveFileName);

@@ -27,6 +27,11 @@ License texts:
 - `tools/rsync-macos/LICENSES/xxhash-LICENSE`
 - `tools/rsync-macos/LICENSES/zstd-LICENSE`
 
+## SharpZipLib
+
+VaultSync uses SharpZipLib for portable ZIP AES archives. The MIT license
+ships with the app and is available at `tools/licenses/sharpziplib-LICENSE.txt`.
+
 ## Notes
 
 - Do not edit bundled third-party license texts unless you are updating the

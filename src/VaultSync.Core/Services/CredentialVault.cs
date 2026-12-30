@@ -607,7 +607,8 @@ public sealed class CredentialVault
             ProcessStartInfo psi = BuildSecretToolStartInfo("lookup", keyRef, username);
 
             ProcessResult result = RunProcess(psi, null, TimeSpan.FromSeconds(30));
-            return result.ExitCode == 0 ? result.StandardOutput.Trim() : null;
+            // secret-tool writes the exact value when stdout is redirected.
+            return result.ExitCode == 0 ? result.StandardOutput : null;
         }
         catch
         {

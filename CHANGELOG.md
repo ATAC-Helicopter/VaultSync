@@ -32,6 +32,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 - [VS-1994] Use native Avalonia charts for dashboard storage and backup usage.
 - [VS-1994] Align the six Avalonia packages at 12.2.2 and refresh the .NET test SDK and xUnit adapter.
 - [VS-1996] Compress Unity scenes, prefabs and metadata more densely using compatible ZIP archives.
+- [VS-1996] Choose portable ZIP AES or VaultSync encryption separately from ZIP compression, with spaces preserved in passwords.
 - [VS-1980] Extend updater compatibility to official transferred repository URLs.
 - [VS-1998] Record interface stalls and recovery outside the UI thread.
 - [BUG-19062] Load desktop pages when first opened to reduce startup memory and CPU usage.
