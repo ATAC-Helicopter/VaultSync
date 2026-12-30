@@ -181,6 +181,11 @@ the Debian packages on x64 and ARM64. These checks run even when patch assets
 are disabled. The same run binds each installer to the canonical manifest and
 retains test evidence with the source commit.
 
+The 1.9.0 patch builder also checks the primary predecessor's published managed
+file inventory. A macOS Apple Silicon rehearsal against 1.8.11 found four
+obsolete managed assemblies, including the previous chart library. Use the
+full DMG on that path. An overlay patch would leave those assemblies behind.
+
 Patch delivery, interactive installation, other Linux package formats and
 Store delivery require their own evidence before claiming support for those paths.
 

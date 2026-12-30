@@ -26,6 +26,9 @@ REPOSITORY = "ATAC-Helicopter/VaultSync"
 OFFICIAL_REPOSITORIES = (REPOSITORY, "FGLabs-dev/VaultSync")
 APP_BUNDLE = "VaultSync.app"
 HELPER_LOG = "patch-helper.log"
+SENTINEL_NAME = "qualification-sentinel.txt"
+SENTINEL_CONTENT = "user data must survive"
+USER_DATA_PRESERVED = "external user data preserved"
 
 
 def sha256(path):
@@ -212,12 +215,12 @@ def apply_after_parent_exit(helper, archive, manifest_path, install, env, before
 def smoke_startup(install, system, env):
     command = [str(executable(install, system))]
     if system == "Linux":
-        command = ["xvfb-run", "-a"] + command
+        command = ["xvfb-run", "-a", "-e", "/dev/stderr"] + command
     launched = subprocess.Popen(command, env=env, start_new_session=system != "Windows")
     try:
         time.sleep(8)
-        if launched.poll() is not None:
-            raise RuntimeError("Updated application exited during startup smoke test")
+        if (code := launched.poll()) is not None:
+            raise RuntimeError(f"{system} application exited during startup smoke test (exit={code})")
     finally:
         if launched.poll() is None:
             if system == "Windows":
@@ -257,8 +260,8 @@ def qualify_macos_dmg(args):
         install = prepare_base(root, args.previous, "Darwin", suffix)
         profile = root / "profile"
         profile.mkdir()
-        sentinel = profile / "qualification-sentinel.txt"
-        sentinel.write_text("user data must survive")
+        sentinel = profile / SENTINEL_NAME
+        sentinel.write_text(SENTINEL_CONTENT)
         env = dict(os.environ, VAULTSYNC_CONFIG_DIR=str(profile))
         env.pop("GH_TOKEN", None)
         smoke_startup(install, "Darwin", env)
@@ -284,16 +287,16 @@ def qualify_macos_dmg(args):
         if snapshot(install) != before:
             raise RuntimeError("Rollback changed the released app bundle")
         smoke_startup(install, "Darwin", env)
-        if sentinel.read_text() != "user data must survive":
+        if sentinel.read_text() != SENTINEL_CONTENT:
             raise RuntimeError("DMG replacement or rollback changed user data sentinel")
         evidence["checks"].extend(["candidate DMG replaced the released bundle and started",
                                    "released app restored byte for byte and restarted",
-                                   "external user data preserved"])
+                                   USER_DATA_PRESERVED])
     return evidence
 
 
 def installer_asset(args, name):
-    matches = list(args.assets.resolve().rglob(name))
+    matches = [path for path in args.assets.resolve().rglob("*") if path.name == name]
     if len(matches) != 1 or not matches[0].is_file() or matches[0].is_symlink():
         raise ValueError(f"Expected one regular candidate asset: {name}")
     asset = matches[0]
@@ -381,22 +384,28 @@ def qualify_full_installer(args, system):
     with qualification_workspace(args.evidence) as root:
         profile = root / "profile"
         profile.mkdir()
-        sentinel = profile / "qualification-sentinel.txt"
-        sentinel.write_text("user data must survive")
+        sentinel = profile / SENTINEL_NAME
+        sentinel.write_text(SENTINEL_CONTENT)
         env = dict(os.environ, VAULTSYNC_CONFIG_DIR=str(profile),
                    XDG_CONFIG_HOME=str(root / "xdg-config"), XDG_DATA_HOME=str(root / "xdg-data"))
+        for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+            Path(env[key]).mkdir()
+        if system == "Linux":
+            runtime = root / "xdg-runtime"
+            runtime.mkdir(mode=0o700)
+            env["XDG_RUNTIME_DIR"] = str(runtime)
         env.pop("GH_TOKEN", None)
         if system == "Windows":
             qualify_windows_setup(args, root, candidate, env)
         else:
             qualify_debian(args, root, candidate, suffix, env)
-        if sentinel.read_text() != "user data must survive":
+        if sentinel.read_text() != SENTINEL_CONTENT:
             raise RuntimeError("Installer upgrade or rollback changed the external user data")
     return {"platform": system, "mode": "installer", "architecture": architecture,
             "previous": args.previous, "target": args.target, "archiveSha256": sha256(candidate),
             "assetName": candidate.name,
             "checks": ["released installation started", "candidate installer upgraded and started",
-                       "released payload restored and restarted", "external user data preserved"]}
+                       "released payload restored and restarted", USER_DATA_PRESERVED]}
 
 
 def qualify(args):
@@ -422,6 +431,12 @@ def qualify(args):
         print(json.dumps(evidence, indent=2))
         return
     suffix, manifest_path, archive, manifest = candidate_payload(args, system)
+    evidence = qualify_patch(args, system, suffix, archive, manifest_path, manifest)
+    (args.evidence / "updater-qualification.json").write_text(json.dumps(evidence, indent=2) + "\n")
+    print(json.dumps(evidence, indent=2))
+
+
+def qualify_patch(args, system, suffix, archive, manifest_path, manifest):
     args.evidence.mkdir(parents=True, exist_ok=True)
     evidence = {"platform": system, "previous": args.previous, "target": args.target,
                 "archiveSha256": sha256(archive), "checks": []}
@@ -444,8 +459,8 @@ def qualify(args):
         (root / "xdg-data").mkdir()
         profile = root / "profile"
         profile.mkdir()
-        sentinel = profile / "qualification-sentinel.txt"
-        sentinel.write_text("user data must survive")
+        sentinel = profile / SENTINEL_NAME
+        sentinel.write_text(SENTINEL_CONTENT)
         before = snapshot(install)
         reject_invalid_patches(root, helper, (archive, manifest_path, manifest), install, env, evidence, before)
         apply_after_parent_exit(helper, archive, manifest_path, install, env, before)
@@ -453,14 +468,13 @@ def qualify(args):
         evidence["checks"].append("released helper waited for parent and installed every verified file")
         smoke_startup(install, system, env)
         evidence["checks"].append("updated application started and remained running")
-        if sentinel.read_text() != "user data must survive":
+        if sentinel.read_text() != SENTINEL_CONTENT:
             raise RuntimeError("Update changed user data sentinel")
-        evidence["checks"].append("external user data preserved")
+        evidence["checks"].append(USER_DATA_PRESERVED)
         qualify_installer(args, root, base, system, suffix, manifest, evidence)
         for log in root.rglob(HELPER_LOG):
             shutil.copyfile(log, args.evidence / HELPER_LOG)
-    (args.evidence / "updater-qualification.json").write_text(json.dumps(evidence, indent=2) + "\n")
-    print(json.dumps(evidence, indent=2))
+    return evidence
 
 
 def main(argv=None):

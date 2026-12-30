@@ -191,7 +191,7 @@ class UpdaterQualificationTests(unittest.TestCase):
                             "name": name, "sizeBytes": package.stat().st_size,
                             "sha256": qualify_updater.sha256(package)}]}
             args.release_manifest.write_text(json.dumps(manifest))
-            self.assertEqual(package, qualify_updater.installer_asset(args, name))
+            self.assertEqual(package.resolve(), qualify_updater.installer_asset(args, name))
             args.source_commit = "b" * 40
             with self.assertRaisesRegex(ValueError, "identity"):
                 qualify_updater.installer_asset(args, name)
@@ -199,6 +199,14 @@ class UpdaterQualificationTests(unittest.TestCase):
             package.write_bytes(b"modified!")
             with self.assertRaisesRegex(ValueError, "integrity"):
                 qualify_updater.installer_asset(args, name)
+
+    def test_candidate_installer_name_is_matched_literally(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "candidate.exe").touch()
+            args = argparse.Namespace(assets=root)
+            with self.assertRaisesRegex(ValueError, "Expected one regular candidate asset"):
+                qualify_updater.installer_asset(args, "*.exe")
 
     def test_windows_full_installer_restarts_both_versions_and_restores_payload(self):
         with tempfile.TemporaryDirectory() as temporary:

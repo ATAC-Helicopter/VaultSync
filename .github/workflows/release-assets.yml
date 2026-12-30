@@ -435,6 +435,7 @@ jobs:
         if: ${{ inputs.include_windows_patches }}
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           PATCH_BASE_VERSIONS: ${{ needs.validate.outputs.patch_base_versions_windows }}
           TARGET_VERSION: ${{ inputs.target_version }}
         run: |
@@ -449,12 +450,18 @@ jobs:
           }
           $previousArgs = foreach ($baseVersion in $baseVersions) { "--previous"; $baseVersion }
           $baseManifestArgs = @()
-          foreach ($baseVersion in ($baseVersions | Select-Object -Skip 1)) {
+          $referenceBases = if ($targetVersion -eq "1.9.0") { $baseVersions } else { $baseVersions | Select-Object -Skip 1 }
+          foreach ($baseVersion in $referenceBases) {
             $manifestDir = ".patch-bases/windows"
             New-Item -ItemType Directory -Force $manifestDir | Out-Null
             $manifestPath = Join-Path $manifestDir "$baseVersion.json"
-            $url = "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$baseVersion/vaultsync-patch-windows.json"
-            Invoke-WebRequest -Uri $url -OutFile $manifestPath
+            if ($targetVersion -eq "1.9.0") {
+              python -c "import sys; from pathlib import Path; from scripts.qualify_updater import download_base; download_base(sys.argv[1], sys.argv[2], Path(sys.argv[3]))" $baseVersion "vaultsync-patch-windows.json" $manifestPath
+              if ($LASTEXITCODE -ne 0) { throw "Published base patch manifest verification failed" }
+            } else {
+              $url = "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$baseVersion/vaultsync-patch-windows.json"
+              Invoke-WebRequest -Uri $url -OutFile $manifestPath
+            }
             $baseManifestArgs += "--base-manifest"
             $baseManifestArgs += "$baseVersion=$manifestPath"
           }
@@ -640,6 +647,7 @@ jobs:
       - name: Build patch assets
         if: ${{ inputs.include_macos_patches }}
         env:
+          GH_TOKEN: ${{ github.token }}
           PATCH_BASE_VERSIONS: ${{ needs.validate.outputs.patch_base_versions_macos }}
           TARGET_VERSION: ${{ inputs.target_version }}
         run: |
@@ -653,13 +661,20 @@ jobs:
           done <<< "$PATCH_BASE_VERSIONS"
           arm64_base_manifest_args=()
           x64_base_manifest_args=()
-          for base in "${base_versions[@]:1}"; do
+          reference_bases=( "${base_versions[@]:1}" )
+          if [[ "$TARGET_VERSION" == "1.9.0" ]]; then reference_bases=( "${base_versions[@]}" ); fi
+          for base in "${reference_bases[@]}"; do
             mkdir -p .patch-bases/macos-apple-silicon .patch-bases/macos-intel
             for platform in macos-apple-silicon macos-intel; do
               path=".patch-bases/$platform/$base.json"
-              curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
-                "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$base/vaultsync-patch-$platform.json" \
-                --output "$path"
+              if [[ "$TARGET_VERSION" == "1.9.0" ]]; then
+                python3 -c 'import sys; from pathlib import Path; from scripts.qualify_updater import download_base; download_base(sys.argv[1], sys.argv[2], Path(sys.argv[3]))' \
+                  "$base" "vaultsync-patch-$platform.json" "$path"
+              else
+                curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
+                  "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$base/vaultsync-patch-$platform.json" \
+                  --output "$path"
+              fi
             done
             arm64_base_manifest_args+=( --base-manifest "$base=.patch-bases/macos-apple-silicon/$base.json" )
             x64_base_manifest_args+=( --base-manifest "$base=.patch-bases/macos-intel/$base.json" )
@@ -846,6 +861,7 @@ jobs:
       - name: Build patch assets
         if: ${{ inputs.include_linux_patches }}
         env:
+          GH_TOKEN: ${{ github.token }}
           PATCH_BASE_VERSIONS: ${{ needs.validate.outputs.patch_base_versions_linux }}
           TARGET_VERSION: ${{ inputs.target_version }}
         run: |
@@ -859,13 +875,20 @@ jobs:
           done <<< "$PATCH_BASE_VERSIONS"
           x64_base_manifest_args=()
           arm64_base_manifest_args=()
-          for base in "${base_versions[@]:1}"; do
+          reference_bases=( "${base_versions[@]:1}" )
+          if [[ "$TARGET_VERSION" == "1.9.0" ]]; then reference_bases=( "${base_versions[@]}" ); fi
+          for base in "${reference_bases[@]}"; do
             mkdir -p .patch-bases/linux-x64 .patch-bases/linux-arm64
             for platform in linux-x64 linux-arm64; do
               path=".patch-bases/$platform/$base.json"
-              curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
-                "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$base/vaultsync-patch-$platform.json" \
-                --output "$path"
+              if [[ "$TARGET_VERSION" == "1.9.0" ]]; then
+                python3 -c 'import sys; from pathlib import Path; from scripts.qualify_updater import download_base; download_base(sys.argv[1], sys.argv[2], Path(sys.argv[3]))' \
+                  "$base" "vaultsync-patch-$platform.json" "$path"
+              else
+                curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
+                  "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$base/vaultsync-patch-$platform.json" \
+                  --output "$path"
+              fi
             done
             x64_base_manifest_args+=( --base-manifest "$base=.patch-bases/linux-x64/$base.json" )
             arm64_base_manifest_args+=( --base-manifest "$base=.patch-bases/linux-arm64/$base.json" )
