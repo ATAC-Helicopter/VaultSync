@@ -174,10 +174,15 @@ payload-level contract describing the files inside one platform patch.
 
 ## 1.9.0 planning baseline
 
-The active target is `1.9.0`, with exact `1.8.9` as the primary upgrade
-predecessor. This is a planning identity, not evidence of a qualified patch
-or migration. Native upgrades, format compatibility, and installer fallback
-must pass the 1.9.0 gates before release; extra patch bases remain disabled.
+The stable `1.9.0` release contract requires upgrade and rollback from the
+published `1.8.11`. The packaging workflow requires this baseline and qualifies
+the full Windows installer, the macOS DMGs on Apple Silicon and Intel, and
+the Debian packages on x64 and ARM64. These checks run even when patch assets
+are disabled. The same run binds each installer to the canonical manifest and
+retains test evidence with the source commit.
+
+Patch delivery, interactive installation, other Linux package formats and
+Store delivery require their own evidence before claiming support for those paths.
 
 ## Release provenance verification
 

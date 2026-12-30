@@ -248,9 +248,10 @@ def qualify_installer(args, root, base, system, suffix, manifest, evidence):
 def qualify_macos_dmg(args):
     suffix = "macos-apple-silicon" if platform.machine() == "arm64" else "macos-intel"
     name = f"VaultSync-{args.target}-{suffix}.dmg"
-    candidate = next(args.assets.resolve().rglob(name))
+    candidate = installer_asset(args, name)
     evidence = {"platform": "Darwin", "mode": "dmg", "architecture": platform.machine(),
                 "previous": args.previous, "target": args.target, "archiveSha256": sha256(candidate),
+                "assetName": candidate.name,
                 "checks": []}
     with qualification_workspace(args.evidence) as root:
         install = prepare_base(root, args.previous, "Darwin", suffix)
@@ -270,25 +271,153 @@ def qualify_macos_dmg(args):
                 raise ValueError("Candidate DMG bundle has the wrong release identity")
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(staged)],
                        check=True, timeout=60)
-        install.rename(root / "previous.app")
-        staged.rename(install)
+        previous = root / "previous.app"
+        before = snapshot(install)
+        install.rename(previous)
+        try:
+            staged.rename(install)
+            smoke_startup(install, "Darwin", env)
+        finally:
+            if install.exists():
+                install.rename(staged)
+            previous.rename(install)
+        if snapshot(install) != before:
+            raise RuntimeError("Rollback changed the released app bundle")
         smoke_startup(install, "Darwin", env)
         if sentinel.read_text() != "user data must survive":
-            raise RuntimeError("DMG replacement changed user data sentinel")
+            raise RuntimeError("DMG replacement or rollback changed user data sentinel")
         evidence["checks"].extend(["candidate DMG replaced the released bundle and started",
+                                   "released app restored byte for byte and restarted",
                                    "external user data preserved"])
     return evidence
 
 
+def installer_asset(args, name):
+    matches = list(args.assets.resolve().rglob(name))
+    if len(matches) != 1 or not matches[0].is_file() or matches[0].is_symlink():
+        raise ValueError(f"Expected one regular candidate asset: {name}")
+    asset = matches[0]
+    if getattr(args, "release_manifest", None) is not None:
+        manifest = json.loads(args.release_manifest.read_text(encoding="utf-8-sig"))
+        release = manifest["release"]
+        if (manifest["schemaVersion"] != 1 or release["repository"] != REPOSITORY or release["channel"] != "stable"
+                or release["version"] != args.target or release["tag"] != f"v{args.target}"
+                or release["commit"] != args.source_commit
+                or args.previous not in release["compatiblePredecessors"]):
+            raise ValueError("Candidate release manifest identity or predecessor mismatch")
+        entries = [entry for entry in manifest["assets"] if entry["name"] == name]
+        if (len(entries) != 1 or asset.stat().st_size != entries[0]["sizeBytes"]
+                or sha256(asset) != entries[0]["sha256"].lower()):
+            raise ValueError(f"Candidate installer failed integrity verification: {name}")
+    return asset
+
+
+def windows_payload(root):
+    bookkeeping = {"unins000.dat", "unins000.exe", "unins000.msg"}
+    return {name: digest for name, digest in snapshot(root).items() if name.lower() not in bookkeeping}
+
+
+def uninstall_windows(install):
+    uninstallers = list(install.glob("unins*.exe"))
+    if len(uninstallers) != 1 or not uninstallers[0].is_file() or uninstallers[0].is_symlink():
+        raise RuntimeError("Expected one uninstaller under the disposable installation")
+    subprocess.run([str(uninstallers[0]), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+                   check=True, timeout=180)
+
+
+def qualify_windows_setup(args, root, candidate, env):
+    install = prepare_base(root, args.previous, "Windows", "windows")
+    smoke_startup(install, "Windows", env)
+    before = windows_payload(install)
+    install_windows(candidate, install, args.evidence / "upgrade-install.log")
+    if before["VaultSync.UI.dll"] == sha256(install / "VaultSync.UI.dll"):
+        raise RuntimeError("Windows setup did not replace the application assembly")
+    smoke_startup(install, "Windows", env)
+    uninstall_windows(install)
+    install_windows(root / "base-setup.exe", install, args.evidence / "rollback-install.log")
+    if windows_payload(install) != before:
+        raise RuntimeError("Windows rollback did not restore the released payload")
+    smoke_startup(install, "Windows", env)
+    uninstall_windows(install)
+
+
+def install_debian(package, version, *, rollback=False):
+    command = ["sudo", "-n", "apt-get", "install", "--reinstall", "-y"]
+    if rollback:
+        command.append("--allow-downgrades")
+    subprocess.run([*command, str(package)], check=True, timeout=180)
+    installed = subprocess.check_output(
+        ["dpkg-query", "-W", "-f=${Version}", "vaultsync"], text=True, timeout=30).strip()
+    if installed != version:
+        raise RuntimeError(f"Unexpected installed VaultSync version: {installed}")
+
+
+def qualify_debian(args, root, candidate, suffix, env):
+    install = Path("/opt/vaultsync")
+    if install.exists() or install.is_symlink():
+        raise RuntimeError("Debian qualification requires an empty hosted runner installation")
+    previous = root / "base.deb"
+    download_base(args.previous, f"VaultSync-{args.previous}-{suffix}.deb", previous)
+    install_debian(previous, args.previous)
+    smoke_startup(install, "Linux", env)
+    before = snapshot(install)
+    install_debian(candidate, args.target)
+    smoke_startup(install, "Linux", env)
+    install_debian(previous, args.previous, rollback=True)
+    if snapshot(install) != before:
+        raise RuntimeError("Debian rollback did not restore the released payload")
+    smoke_startup(install, "Linux", env)
+    subprocess.run(["sudo", "-n", "apt-get", "remove", "-y", "vaultsync"], check=True, timeout=180)
+
+
+def qualify_full_installer(args, system):
+    if system == "Darwin":
+        return qualify_macos_dmg(args)
+    architecture = platform.machine()
+    suffix = "linux-arm64" if architecture in ("aarch64", "arm64") else "linux-x64"
+    name = (f"VaultSync-Setup-{args.target}.exe" if system == "Windows"
+            else f"VaultSync-{args.target}-{suffix}.deb")
+    candidate = installer_asset(args, name)
+    with qualification_workspace(args.evidence) as root:
+        profile = root / "profile"
+        profile.mkdir()
+        sentinel = profile / "qualification-sentinel.txt"
+        sentinel.write_text("user data must survive")
+        env = dict(os.environ, VAULTSYNC_CONFIG_DIR=str(profile),
+                   XDG_CONFIG_HOME=str(root / "xdg-config"), XDG_DATA_HOME=str(root / "xdg-data"))
+        env.pop("GH_TOKEN", None)
+        if system == "Windows":
+            qualify_windows_setup(args, root, candidate, env)
+        else:
+            qualify_debian(args, root, candidate, suffix, env)
+        if sentinel.read_text() != "user data must survive":
+            raise RuntimeError("Installer upgrade or rollback changed the external user data")
+    return {"platform": system, "mode": "installer", "architecture": architecture,
+            "previous": args.previous, "target": args.target, "archiveSha256": sha256(candidate),
+            "assetName": candidate.name,
+            "checks": ["released installation started", "candidate installer upgraded and started",
+                       "released payload restored and restarted", "external user data preserved"]}
+
+
 def qualify(args):
-    if os.environ.get("GITHUB_ACTIONS") != "true":
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
         raise RuntimeError("Executable qualification requires a disposable GitHub Actions host")
     system = platform.system()
-    if getattr(args, "macos_dmg_only", False):
-        if system != "Darwin":
+    if system not in ("Windows", "Linux", "Darwin"):
+        raise RuntimeError(f"Unsupported updater qualification system: {system}")
+    dmg_only = getattr(args, "macos_dmg_only", False)
+    installer_only = getattr(args, "installer_only", False)
+    if dmg_only or installer_only:
+        if dmg_only and system != "Darwin":
             raise RuntimeError("DMG upgrade qualification requires macOS")
+        if installer_only and (args.release_manifest is None or args.source_commit is None):
+            raise ValueError("Installer qualification requires the canonical manifest and source commit")
         args.evidence.mkdir(parents=True, exist_ok=True)
-        evidence = qualify_macos_dmg(args)
+        evidence = qualify_full_installer(args, system)
+        if installer_only:
+            evidence["sourceCommit"] = args.source_commit
+            evidence["rollbackVerified"] = True
         (args.evidence / "updater-qualification.json").write_text(json.dumps(evidence, indent=2) + "\n")
         print(json.dumps(evidence, indent=2))
         return
@@ -340,7 +469,11 @@ def main(argv=None):
     parser.add_argument("--previous", required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--macos-dmg-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--macos-dmg-only", action="store_true")
+    mode.add_argument("--installer-only", action="store_true")
+    parser.add_argument("--release-manifest", type=Path)
+    parser.add_argument("--source-commit")
     options = parser.parse_args(argv)
     try:
         qualify(options)
