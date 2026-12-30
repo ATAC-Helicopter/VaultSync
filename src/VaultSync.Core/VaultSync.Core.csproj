@@ -18,7 +18,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources/Inspection/warmup.metadata" />
     <EmbeddedResource Include="Resources/Inspection/warmup.raw" />
-    <None Include="../../tools/licenses/sharpziplib-LICENSE.txt" Link="licenses/sharpziplib-LICENSE.txt"
+    <!-- The Linux recovery worker admits a flat, bounded publish layout. -->
+    <None Include="../../tools/licenses/sharpziplib-LICENSE.txt" Link="sharpziplib-LICENSE.txt"
           CopyToPublishDirectory="PreserveNewest" />
     <Compile Remove="artifacts\**\*.cs" />
     <EmbeddedResource Remove="artifacts\**\*" />
