@@ -39,6 +39,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 - [VS-1998] Prevent revoked diagnostic requests from delaying delivery after renewed consent. (@ameenalqershi)
 - [VS-1980] Restore Sonar coverage reporting with XML-compatible Avalonia helper names (coverage follow-up to #908).
 - [VS-1980] Select the newest stable update by version, including releases published from an exact commit.
+- [VS-1980] Require full installers when patches leave obsolete files. Windows setup removes retired chart and font libraries.
 - [VS-1898] Retry failed parallel archive uploads in a single stream before publishing a backup.
 - [VS-1909] Refuse Apple APFS partitions in offline Linux capture and raw recovery.
 - [VS-1995] Keep imported project identities separate from unrelated folders with matching names. (@ameenalqershi)
@@ -48,7 +49,6 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 ### Fixed
 
-- [VS-1980] Require the full installer when a patch would leave obsolete application files behind, and remove the obsolete chart and font libraries during Windows upgrades.
 - [BUG-19058] Register the tray icon with the desktop so VaultSync remains accessible when its window is closed.
 - [BUG-19063] Keep snapshots running when exclusion rules with multiple wildcards are expensive to match.
 - [BUG-18168] Return a single JSON document from `prune --json`, including for empty snapshot histories.
