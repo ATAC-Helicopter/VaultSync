@@ -68,11 +68,19 @@ def wait_for_window(process, timeout):
 
 
 def qualify(executable, timeout):
-    if os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("DISPLAY"):
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+            or not os.environ.get("DISPLAY")):
         raise RuntimeError("Linux window qualification requires a disposable CI X11 display")
-    if not os.environ.get("VAULTSYNC_CONFIG_DIR"):
+    runner_temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+    profile = os.environ.get("VAULTSYNC_CONFIG_DIR")
+    if not profile or not Path(profile).resolve().is_relative_to(runner_temp):
         raise RuntimeError("An isolated VaultSync profile is required")
-    process = subprocess.Popen([str(executable.resolve())], start_new_session=True)
+    launcher = executable.resolve(strict=True)
+    if (launcher.name != "VaultSync.UI" or not launcher.is_file() or executable.is_symlink()
+            or not (launcher == Path("/opt/vaultsync/VaultSync.UI") or launcher.is_relative_to(runner_temp))):
+        raise ValueError("Expected the installed VaultSync launcher or a disposable runner fixture")
+    process = subprocess.Popen([str(launcher)], start_new_session=True)
     try:
         return wait_for_window(process, timeout)
     finally:
@@ -94,12 +102,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--timeout", type=int, default=60, choices=range(1, 121))
-    parser.add_argument("--evidence", type=Path)
     args = parser.parse_args()
-    result = qualify(args.executable, args.timeout)
-    if args.evidence:
-        args.evidence.write_text(json.dumps(result, indent=2) + "\n")
-    print(json.dumps(result))
+    print(json.dumps(qualify(args.executable, args.timeout)))
 
 
 if __name__ == "__main__":

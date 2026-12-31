@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
 
@@ -10,6 +11,21 @@ spec.loader.exec_module(smoke)
 
 
 class LinuxStartupQualificationTests(unittest.TestCase):
+    def test_qualification_refuses_launcher_outside_the_disposable_installation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            temp = root / "runner-temp"
+            profile = temp / "profile"
+            profile.mkdir(parents=True)
+            outside = root / "VaultSync.UI"
+            outside.touch()
+            env = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "DISPLAY": ":99",
+                   "RUNNER_TEMP": str(temp), "VAULTSYNC_CONFIG_DIR": str(profile)}
+            with mock.patch.dict(smoke.os.environ, env), mock.patch.object(smoke.subprocess, "Popen") as launch:
+                with self.assertRaisesRegex(ValueError, "disposable runner fixture"):
+                    smoke.qualify(outside, 1)
+                launch.assert_not_called()
+
     def test_no_window_is_not_success(self):
         with mock.patch.object(smoke, "xdotool", return_value=""):
             self.assertIsNone(smoke.owned_visible_window(10))
