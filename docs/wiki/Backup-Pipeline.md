@@ -8,6 +8,7 @@ This page explains the internal phases so you can interpret progress and logs.
 - Reads the active destination settings.
 - Resolves network mounts, if configured.
 - Validates the backup path and available space.
+- Creates or reuses the snapshot before opening a new backup folder.
 - For archive-mode uploads, validates whether checkpoint retry can resume from a preserved partial payload.
 
 ## 2) Copy phase

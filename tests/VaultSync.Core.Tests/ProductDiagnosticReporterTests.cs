@@ -131,6 +131,37 @@ public sealed class ProductDiagnosticReporterTests : IDisposable
     }
 
     [Fact]
+    public async Task RevokedRequestCannotDelayDeliveryAfterReenabling()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishRevokedRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new Transport(async token =>
+        {
+            if (!started.TrySetResult()) return;
+            await finishRevokedRequest.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            token.ThrowIfCancellationRequested();
+        });
+        using var reporter = New(transport);
+        Assert.True(reporter.SetConsent(true));
+        ProductDiagnosticReport revoked = Report;
+        reporter.Record(revoked);
+        Task sending = reporter.FlushAsync();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(reporter.SetConsent(false));
+        Assert.True(reporter.SetConsent(true));
+        ProductDiagnosticReport current = Report;
+        reporter.Record(current);
+        finishRevokedRequest.SetResult();
+        await sending;
+        await reporter.FlushAsync();
+
+        Assert.Collection(transport.Bodies,
+            body => Assert.Contains(revoked.ReportId.ToString("D"), body),
+            body => Assert.Contains(current.ReportId.ToString("D"), body));
+        Assert.Empty(Directory.GetFiles(Path.Combine(root, "pending")));
+    }
+
+    [Fact]
     public async Task QueueIsBoundedAndAcknowledgementCorrelatesReportId()
     {
         var transport = new Transport();

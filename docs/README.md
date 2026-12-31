@@ -24,6 +24,7 @@ Use this page as the primary index for all project documentation.
 - 1.9 CLI structured project inspection: [output contract](CLI_OUTPUT.md)
 - 1.9 CLI command and behavior audit: [CLI rework](CLI_REWORK.md)
 - 1.9.0 disk/boot foundation: [release contract](RELEASE_1.9.0.md)
+- Disk Recovery in the desktop app and offline environment: [recovery workflow](RECOVERY_USER_JOURNEY_1.9.md)
 - 1.9 desktop route and migration review: [route architecture](ROUTE_ARCHITECTURE_1.9.md)
 - Optional technical diagnostics: [consent, exact fields and reception](PRODUCT_DIAGNOSTICS.md)
 - 1.9.0 image-format and compatibility review: [disk-image draft](DISK_IMAGE_FORMAT_1.9.md)

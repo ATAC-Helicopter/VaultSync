@@ -1,5 +1,5 @@
 ﻿#define MyAppName "VaultSync"
-#define MyAppVersion "1.9.0-beta.3"
+#define MyAppVersion "1.9.0"
 #define MyAppPublisher "Flavio Giacchetti"
 #define MyAppExeName "VaultSync.UI.exe"
 #define AppOutputDir "..\\src\\VaultSync.UI\\bin\\Release\\net10.0-windows10.0.19041.0\\win-x64\\publish"
@@ -48,6 +48,13 @@ Root: HKCR; Subkey: ".vse"; ValueType: string; ValueName: ""; ValueData: "VaultS
 Root: HKCR; Subkey: "VaultSync.EncryptedBackup"; ValueType: string; ValueName: ""; ValueData: "VaultSync Encrypted Backup"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "VaultSync.EncryptedBackup\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKCR; Subkey: "VaultSync.EncryptedBackup\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+
+[InstallDelete]
+; Managed assemblies removed from the 1.9.0 application payload.
+Type: files; Name: "{app}\Avalonia.Fonts.Inter.dll"
+Type: files; Name: "{app}\LiveChartsCore.SkiaSharpView.Avalonia.dll"
+Type: files; Name: "{app}\LiveChartsCore.SkiaSharpView.dll"
+Type: files; Name: "{app}\LiveChartsCore.dll"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\tools"

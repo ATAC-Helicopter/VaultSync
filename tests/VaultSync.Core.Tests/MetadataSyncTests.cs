@@ -500,7 +500,7 @@ public sealed class MetadataSyncTests : IDisposable
     }
 
     [Fact]
-    public void PreviewImportFromStore_LinksExistingProjectsAndRejectsUnimportableRecords()
+    public void PreviewImportFromStore_RejectsNameOnlyLinksAndUnimportableRecords()
     {
         string metaRoot = CreateTempDir();
         string dbPath = Path.Combine(CreateTempDir(), "vaultsync.db");
@@ -667,9 +667,9 @@ public sealed class MetadataSyncTests : IDisposable
 
         Assert.Equal(MetadataSyncStatus.Success, preview.Status);
         Assert.Equal(0, preview.NewProjects);
-        Assert.Equal(1, preview.LinkedProjects);
-        Assert.Equal(1, preview.NewSnapshots);
-        Assert.Equal(1, preview.NewBackups);
+        Assert.Equal(0, preview.LinkedProjects);
+        Assert.Equal(0, preview.NewSnapshots);
+        Assert.Equal(0, preview.NewBackups);
         Assert.Equal(0, preview.DeletedBackups);
         Assert.Equal(string.Empty, repo.GetProjectById(linkedProjectId)?.ExternalId);
         Assert.Null(repo.GetBackupByExternalId("linked-backup"));
@@ -1151,7 +1151,7 @@ public sealed class MetadataSyncTests : IDisposable
 
         Project project = repo.GetProjectByName("risiko-3d");
         Assert.NotNull(project);
-        Assert.Equal(Path.Combine(projectsRoot, "risiko-3d"), project!.RootPath);
+        Assert.Empty(project!.RootPath);
         List<Backup> backups = [.. repo.GetBackupsForProject(project.Id)];
         Assert.Equal(2, backups.Count);
         Assert.Contains(backups, backup => backup.TotalBytes == 321);
@@ -1501,7 +1501,7 @@ public sealed class MetadataSyncTests : IDisposable
     }
 
     [Fact]
-    public void ImportFromStore_FallsBackToProjectsRootWhenRootHintIsUnsafe()
+    public void ImportFromStore_DoesNotBindUnsafeHint()
     {
         string metaRoot = CreateTempDir();
         string dbPath = Path.Combine(CreateTempDir(), "vaultsync.db");
@@ -1530,11 +1530,11 @@ public sealed class MetadataSyncTests : IDisposable
 
         Project project = repo.GetProjectByName("Unsafe Root Project");
         Assert.NotNull(project);
-        Assert.Equal(Path.Combine(localProjectsRoot, "Unsafe Root Project"), project!.RootPath);
+        Assert.Empty(project!.RootPath);
     }
 
     [Fact]
-    public void ImportFromStore_FallsBackToProjectsRootWhenRootHintIsVaultSyncTemp()
+    public void ImportFromStore_DoesNotBindTemporaryHint()
     {
         var metaRoot = CreateTempDir();
         var dbPath = Path.Combine(CreateTempDir(), "vaultsync.db");
@@ -1570,11 +1570,11 @@ public sealed class MetadataSyncTests : IDisposable
 
         var project = repo.GetProjectByName("Temp Root Project");
         Assert.NotNull(project);
-        Assert.Equal(Path.Combine(localProjectsRoot, "Temp Root Project"), project!.RootPath);
+        Assert.Empty(project!.RootPath);
     }
 
     [Fact]
-    public void ImportFromStore_PreservesRootHint_WhenNoLocalMappingIsAvailable()
+    public void ImportFromStore_LeavesForeignHintUnlinked()
     {
         string metaRoot = CreateTempDir();
         string dbPath = Path.Combine(CreateTempDir(), "vaultsync.db");
@@ -1605,11 +1605,11 @@ public sealed class MetadataSyncTests : IDisposable
 
         Project project = repo.GetProjectByName("Preserve Root Hint");
         Assert.NotNull(project);
-        Assert.Equal(sourceRootHint, project!.RootPath);
+        Assert.Empty(project!.RootPath);
     }
 
     [Fact]
-    public void ImportFromStore_RepairsExistingProjectWithEmptyRootPath()
+    public void ImportFromStore_KeepsUnlinkedIdentitiesSeparate()
     {
         string metaRoot = CreateTempDir();
         string dbPath = Path.Combine(CreateTempDir(), "vaultsync.db");
@@ -1637,11 +1637,14 @@ public sealed class MetadataSyncTests : IDisposable
 
         Project project = repo.GetProjectByName("Repair Existing Root");
         Assert.NotNull(project);
-        Assert.Equal(projectRoot, project!.RootPath);
+        Assert.Empty(project!.RootPath);
+        var imported = Assert.Single(repo.GetAllProjects(), p => p.ExternalId == "proj-repair-root");
+        Assert.NotEqual(project.Id, imported.Id);
+        Assert.Empty(imported.RootPath);
     }
 
     [Fact]
-    public void ImportFromStore_RepairsExistingProjectWithStaleCrossOsRootPath()
+    public void ImportFromStore_DoesNotReplaceStaleCrossOsRootPathByName()
     {
         string metaRoot = CreateTempDir();
         string dbPath = Path.Combine(CreateTempDir(), "vaultsync.db");
@@ -1676,7 +1679,10 @@ public sealed class MetadataSyncTests : IDisposable
 
         Project project = repo.GetProjectByName("Display Name");
         Assert.NotNull(project);
-        Assert.Equal(localProjectRoot, project!.RootPath);
+        Assert.Equal(@"D:\Dev\real-folder", project!.RootPath);
+        var imported = Assert.Single(repo.GetAllProjects(), p => p.ExternalId == "proj-cross-os-root");
+        Assert.NotEqual(project.Id, imported.Id);
+        Assert.Empty(imported.RootPath);
     }
 
     [Fact]

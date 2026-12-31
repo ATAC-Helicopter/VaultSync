@@ -53,12 +53,27 @@ macOS can use architecture-specific patch names:
 - `vaultsync-patch-macos-apple-silicon.*`
 - `vaultsync-patch-macos-intel.*`
 
-For the planned **VaultSync 1.8.10** maintenance release, **1.8.9** is the only
-currently configured direct-download patch predecessor. Any patch asset must
-still pass complete managed-file inventory, SHA-256/provenance, platform overlay
-safety and installed upgrade tests; otherwise use the full installer. Other
-historical versions are **not** implicitly supported by this patch. No 1.8.10
-asset has been published or qualified yet.
+For the planned **VaultSync 1.8.11** maintenance release, **1.8.10** is the only
+configured direct-download patch predecessor. All patch and installer assets
+require qualification on the actual installed predecessor. Other versions use
+verified full-installer fallback when the patch is not eligible.
+
+### Planned repository transfer
+
+1.8.11 explicitly accepts exact release asset paths from
+`ATAC-Helicopter/VaultSync` and `FGLabs-dev/VaultSync`. A historical manifest
+can use the former while GitHub's published metadata uses the latter; size,
+digest, exact tag, filename and release identity checks still apply. The old
+GitHub REST endpoint relies on GitHub's repository transfer redirect. Do not
+reuse the old repository path or transfer ownership before the compatibility
+release is qualified and published at the old location.
+
+An installed 1.8.10 or earlier client that misses the transition release may
+reject new-owner URLs after the transfer. Keep the official manual installer
+available and explicitly document this limitation. Do not weaken existing
+verification or promise automatic recovery on unmodified legacy clients.
+AppImage users currently running a temporary image may need a full persistent
+AppImage download for the initial upgrade.
 
 VaultSync 1.8.9 targets 1.8.8 as its primary patch predecessor on every direct-
 download platform. Windows, macOS, and Linux additionally consider 1.8.2,
@@ -138,6 +153,11 @@ binary or `vaultsync` launcher. Linux AppImage updates use the same deferred
 relaunch pattern because launching the downloaded AppImage while the old app is
 still alive can be consumed by the single-instance guard.
 
+Linux offers media for the running architecture. An AppImage installation
+prefers an AppImage update. A Debian package requires `dpkg`, `apt-get` and
+`pkexec`. When those tools are unavailable, VaultSync offers the AppImage or
+tar archive for the same architecture, if present.
+
 ## Release Validation
 After publishing assets, verify:
 - canonical release manifest resolves and passes schema v1 validation
@@ -159,10 +179,20 @@ payload-level contract describing the files inside one platform patch.
 
 ## 1.9.0 planning baseline
 
-The active target is `1.9.0`, with exact `1.8.9` as the primary upgrade
-predecessor. This is a planning identity, not evidence of a qualified patch
-or migration. Native upgrades, format compatibility, and installer fallback
-must pass the 1.9.0 gates before release; extra patch bases remain disabled.
+The stable `1.9.0` release contract requires upgrade and rollback from the
+published `1.8.11`. The packaging workflow requires this baseline and qualifies
+the full Windows installer, the macOS DMGs on Apple Silicon and Intel, and
+the Debian packages on x64 and ARM64. These checks run even when patch assets
+are disabled. The same run binds each installer to the canonical manifest and
+retains test evidence with the source commit.
+
+The 1.9.0 patch builder also checks the primary predecessor's published managed
+file inventory. A macOS Apple Silicon rehearsal against 1.8.11 found four
+obsolete managed assemblies, including the previous chart library. Use the
+full DMG on that path. An overlay patch would leave those assemblies behind.
+
+Patch delivery, interactive installation, other Linux package formats and
+Store delivery require their own evidence before claiming support for those paths.
 
 ## Release provenance verification
 

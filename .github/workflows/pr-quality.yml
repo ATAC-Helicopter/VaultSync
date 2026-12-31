@@ -2,10 +2,10 @@ name: PR Quality Gates
 
 on:
   pull_request:
-    branches: [ "Dev", "Stable", "release/**" ]
+    branches: [ "Dev", "Stable", "release/**", "work/1.9-roadmap-realignment" ]
   push:
     # Release branches run these gates through their required PR.
-    branches: [ "Dev", "Stable" ]
+    branches: [ "Dev", "Stable", "work/1.9-roadmap-realignment" ]
   workflow_dispatch:
 
 permissions:
@@ -37,23 +37,33 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            base="${{ github.event.pull_request.base.sha }}"
-            head="${{ github.event.pull_request.head.sha }}"
-          elif [[ "${{ github.event_name }}" == "push" ]]; then
-            base="${{ github.event.before }}"
-            head="${{ github.sha }}"
-            if [[ "$base" =~ ^0+$ ]]; then
-              base="$(git rev-parse "$head^")"
-            fi
+          # Manual qualification is deliberately complete; it does not infer
+          # scope from the latest commit or a shallow checkout's parent.
+          event="${{ github.event_name }}"
+          if [[ "$event" == "workflow_dispatch" ]]; then
+            git ls-files > changed-files.txt
           else
-            base="$(git rev-parse HEAD^)"
-            head="$(git rev-parse HEAD)"
-          fi
+            if [[ "$event" == "pull_request" ]]; then
+              base="${{ github.event.pull_request.base.sha }}"
+              head="${{ github.event.pull_request.head.sha }}"
+            elif [[ "$event" == "push" ]]; then
+              base="${{ github.event.before }}"
+              head="${{ github.sha }}"
+            else
+              echo "::error::Unsupported quality gate event: $event"
+              exit 1
+            fi
 
-          git fetch --no-tags --depth=1 origin "$base" "$head" || true
-          changed="$(git diff --name-only "$base" "$head")"
-          printf '%s\n' "$changed" > changed-files.txt
+            [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+            if [[ "$base" =~ ^0{40}$ ]]; then
+              # First push of a new branch: qualify all tracked areas.
+              git ls-files > changed-files.txt
+            else
+              [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+              git fetch --no-tags --depth=1 origin "$base" "$head"
+              git diff --name-only "$base" "$head" > changed-files.txt
+            fi
+          fi
 
           has_change() {
             local pattern="$1"

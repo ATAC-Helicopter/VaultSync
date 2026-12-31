@@ -51,9 +51,9 @@ public static class ProductDiagnostics
     public static Task TraceBetaAsync(DiagnosticOperation operation, Func<Task> action) =>
         TraceBetaAsync(operation, async () => { await action().ConfigureAwait(false); return true; });
 
-    // Fixed-code operation boundaries only; no delegate arguments/results are inspected or serialized.
+    // A caller may classify returned cancellation; only fixed diagnostic codes are reported.
     public static async Task<T> TraceBetaAsync<T>(DiagnosticOperation operation, Func<Task<T>> action,
-        DiagnosticMode mode = DiagnosticMode.None, bool recordCompletion = true)
+        DiagnosticMode mode = DiagnosticMode.None, bool recordCompletion = true, Func<T, bool>? isCancelled = null)
     {
         if (!IsBeta) return await action().ConfigureAwait(false);
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -61,7 +61,10 @@ public static class ProductDiagnostics
         try
         {
             T result = await action().ConfigureAwait(false);
-            if (recordCompletion) Record(operation, DiagnosticOutcome.Completed, mode: mode, duration: clock.Elapsed);
+            if (isCancelled?.Invoke(result) == true)
+                Record(operation, DiagnosticOutcome.Cancelled, mode: mode, duration: clock.Elapsed);
+            else if (recordCompletion)
+                Record(operation, DiagnosticOutcome.Completed, mode: mode, duration: clock.Elapsed);
             return result;
         }
         catch (OperationCanceledException)

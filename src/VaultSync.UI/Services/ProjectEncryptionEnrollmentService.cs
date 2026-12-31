@@ -115,12 +115,12 @@ public sealed class ProjectEncryptionEnrollmentService
             }
             else
             {
-                string normalizedPassword = dialogResult.Password?.Trim() ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(normalizedPassword))
+                string password = dialogResult.Password ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(password))
                     return;
 
                 string keyRef = CredentialVault.EnsureKeyRef(existingKeyRef, $"project-{project.Name}");
-                _credentialVault.SaveSecret(keyRef, BackupEncryptionCredentialIdentity.AccountName, normalizedPassword, preferKeychain: true);
+                _credentialVault.SaveSecret(keyRef, BackupEncryptionCredentialIdentity.AccountName, password, preferKeychain: true);
                 _repo.UpdateProjectEncryptionSettings(project.Id, project.EncryptionPolicy, keyRef);
             }
 

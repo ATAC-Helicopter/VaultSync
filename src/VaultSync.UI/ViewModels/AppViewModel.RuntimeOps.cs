@@ -216,7 +216,7 @@ namespace VaultSync.UI.ViewModels
         {
             try
             {
-                await Task.Run(RefreshMetadataNowAsync).ConfigureAwait(false);
+                await Task.Run(RefreshMetadataNowAsync, CancellationToken.None).ConfigureAwait(false);
             }
             catch
             {
@@ -550,7 +550,7 @@ namespace VaultSync.UI.ViewModels
 
         private async Task RefreshMetadataNowAsync()
         {
-            AppConfig cfg = await Task.Run(_configStore.Load);
+            AppConfig cfg = await Task.Run(_configStore.Load, CancellationToken.None);
             if (!cfg.Backups.EnableMetadataSync)
             {
                 Console.WriteLine("[MetadataSync] Refresh skipped: metadata sync disabled.");
@@ -560,25 +560,23 @@ namespace VaultSync.UI.ViewModels
             Console.WriteLine("[MetadataSync] Manual refresh started.");
             bool refreshNeeded = false;
 
-            if (!string.IsNullOrWhiteSpace(cfg.ProjectsRoot))
+            var locations = await Task.Run(
+                () => ProjectDiscoveryService.DistinctMetadataRoots(cfg).ToArray(), CancellationToken.None);
+            foreach (var location in locations)
             {
                 MetadataSyncOptions options = new MetadataSyncOptions(
                     AllowCreateProjects: true,
                     MarkNeedsRestoreOnImport: cfg.Backups.PromptRestoreAfterImport)
                     .WithoutSourceWrites();
-                MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(cfg.ProjectsRoot, options);
-                string label = L("MetadataSync.Review.SourceProjectsRoot", "Projects root");
-                    if (await ConfirmMetadataImportAsync(preview, label))
-                    {
-                    MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(cfg.ProjectsRoot, options);
-                        Console.WriteLine($"[MetadataSync] Manual refresh (projects root) result: {result.Status} (projects={result.ImportedProjects}, snapshots={result.ImportedSnapshots}, backups={result.ImportedBackups}, tombstones={result.AppliedTombstones}).");
-                        _ = Task.Run(() => ApplyRetentionAfterMetadataImport(cfg.ProjectsRoot, result));
-                        refreshNeeded |= result.Status == MetadataSyncStatus.Success &&
-                                         (result.ImportedProjects > 0 ||
-                                          result.ImportedSnapshots > 0 ||
-                                          result.ImportedBackups > 0 ||
-                                      result.AppliedTombstones > 0);
-                }
+                MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(
+                    location.Path, options, CancellationToken.None);
+                string label = $"{L("MetadataSync.Review.SourceProjectsRoot", "Projects root")} · {location.Name}";
+                if (!await ConfirmMetadataImportAsync(preview, label)) continue;
+                MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(
+                    location.Path, options, CancellationToken.None);
+                refreshNeeded |= result.Status == MetadataSyncStatus.Success &&
+                    (result.ImportedProjects > 0 || result.ImportedSnapshots > 0 ||
+                     result.ImportedBackups > 0 || result.AppliedTombstones > 0);
             }
 
             List<BackupDestination> destinations = GetActiveDestinations(cfg);
@@ -592,7 +590,8 @@ namespace VaultSync.UI.ViewModels
                     : cfg.Network.Credentials.FirstOrDefault(c =>
                         c.Name.Equals(dest.CredentialName, StringComparison.OrdinalIgnoreCase));
 
-                DestinationResolution resolution = await Task.Run(() => _networkMountService.PrepareDestination(dest, profile));
+                DestinationResolution resolution = await Task.Run(
+                    () => _networkMountService.PrepareDestination(dest, profile), CancellationToken.None);
                 if (!resolution.IsSuccess)
                     continue;
 
@@ -602,14 +601,17 @@ namespace VaultSync.UI.ViewModels
                         AllowCreateProjects: true,
                         MarkNeedsRestoreOnImport: cfg.Backups.PromptRestoreAfterImport)
                         .WithoutSourceWrites();
-                    MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(resolution.EffectivePath, options);
+                    MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(
+                        resolution.EffectivePath, options, CancellationToken.None);
                     string name = string.IsNullOrWhiteSpace(dest.Alias) ? dest.Path : dest.Alias!;
                     string label = Lf("MetadataSync.Review.SourceDestination", "Destination: {0}", name);
                     if (await ConfirmMetadataImportAsync(preview, label))
                     {
-                        MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(resolution.EffectivePath, options);
+                        MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(
+                            resolution.EffectivePath, options, CancellationToken.None);
                         Console.WriteLine($"[MetadataSync] Manual refresh ({name}) result: {result.Status} (projects={result.ImportedProjects}, snapshots={result.ImportedSnapshots}, backups={result.ImportedBackups}, tombstones={result.AppliedTombstones}).");
-                        _ = Task.Run(() => ApplyRetentionAfterMetadataImport(resolution.EffectivePath, result));
+                        _ = Task.Run(
+                            () => ApplyRetentionAfterMetadataImport(resolution.EffectivePath, result), CancellationToken.None);
                         refreshNeeded |= result.Status == MetadataSyncStatus.Success &&
                                          (result.ImportedProjects > 0 ||
                                           result.ImportedSnapshots > 0 ||

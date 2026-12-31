@@ -92,7 +92,7 @@ class UpdaterQualificationTests(unittest.TestCase):
                                          ("x86_64", "macos-intel", "identity"),
                                          ("x86_64", "macos-intel", "signature")):
             with self.subTest(machine=machine, failure=failure), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
+                root = Path(temporary).resolve()
                 assets = root / "assets"
                 assets.mkdir()
                 target = "1.9.0-beta.2"
@@ -112,7 +112,8 @@ class UpdaterQualificationTests(unittest.TestCase):
                 options = argparse.Namespace(assets=assets, previous="1.9.0-beta.1", target=target,
                                              evidence=root / "evidence", macos_dmg_only=True)
                 signature_error = subprocess.CalledProcessError(1, "codesign") if failure == "signature" else None
-                with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "GH_TOKEN": "test-token"}), \
+                with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "GH_TOKEN": "test-token",
+                                                  "RUNNER_ENVIRONMENT": "github-hosted"}), \
                         mock.patch.object(qualify_updater.platform, "system", return_value="Darwin"), \
                         mock.patch.object(qualify_updater.platform, "machine", return_value=machine), \
                         mock.patch.object(qualify_updater, "qualification_workspace",
@@ -130,12 +131,13 @@ class UpdaterQualificationTests(unittest.TestCase):
                         self.assertEqual(1, startup.call_count)
                     else:
                         qualify_updater.qualify(options)
-                        self.assertTrue((installed / "Contents" / "Info.plist").is_file())
-                        self.assertTrue((root / "previous.app" / "previous").is_file())
-                        self.assertEqual(2, startup.call_count)
+                        self.assertTrue((installed / "previous").is_file())
+                        self.assertTrue((root / "VaultSync.app" / "Contents" / "Info.plist").is_file())
+                        self.assertEqual(3, startup.call_count)
                         self.assertNotIn("GH_TOKEN", startup.call_args.args[2])
                         receipt = json.loads((options.evidence / "updater-qualification.json").read_text())
                         self.assertEqual("dmg", receipt["mode"])
+                        self.assertIn("released app restored byte for byte and restarted", receipt["checks"])
                         self.assertIn("external user data preserved", receipt["checks"])
                     if failure == "identity":
                         run.assert_not_called()
@@ -169,6 +171,129 @@ class UpdaterQualificationTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}):
             with self.assertRaisesRegex(RuntimeError, "disposable"):
                 qualify_updater.qualify(argparse.Namespace())
+
+    def test_refuses_self_hosted_actions_runner(self):
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "self-hosted"}):
+            with self.assertRaisesRegex(RuntimeError, "disposable"):
+                qualify_updater.qualify(argparse.Namespace())
+
+    def test_candidate_installer_requires_exact_manifest_identity_and_bytes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            name = "VaultSync-Setup-1.9.0.exe"
+            package = root / name
+            package.write_bytes(b"candidate")
+            manifest_path = root / "vaultsync-release-manifest.json"
+            args = argparse.Namespace(assets=root, previous="1.8.11", target="1.9.0",
+                                      source_commit="a" * 40, installer_only=True)
+            manifest = {"schemaVersion": 1, "release": {"repository": qualify_updater.REPOSITORY, "channel": "stable",
+                        "version": args.target, "tag": "v1.9.0", "commit": args.source_commit,
+                        "compatiblePredecessors": [args.previous]}, "assets": [{
+                            "name": name, "sizeBytes": package.stat().st_size,
+                            "sha256": qualify_updater.sha256(package)}]}
+            manifest_path.write_text(json.dumps(manifest))
+            with mock.patch.object(qualify_updater, "INSTALLER_MANIFEST", manifest_path):
+                self.assertEqual(package.resolve(), qualify_updater.installer_asset(args, name))
+                args.source_commit = "b" * 40
+                with self.assertRaisesRegex(ValueError, "identity"):
+                    qualify_updater.installer_asset(args, name)
+                args.source_commit = "a" * 40
+                package.write_bytes(b"modified!")
+                with self.assertRaisesRegex(ValueError, "integrity"):
+                    qualify_updater.installer_asset(args, name)
+                manifest_path.unlink()
+                with self.assertRaisesRegex(ValueError, "regular workspace file"):
+                    qualify_updater.installer_asset(args, name)
+
+    def test_candidate_installer_name_is_matched_literally(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "candidate.exe").touch()
+            args = argparse.Namespace(assets=root)
+            with self.assertRaisesRegex(ValueError, "Expected one regular candidate asset"):
+                qualify_updater.installer_asset(args, "*.exe")
+
+    def test_windows_full_installer_restarts_both_versions_and_restores_payload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            install = root / "install"
+            install.mkdir()
+            assembly = install / "VaultSync.UI.dll"
+            assembly.write_bytes(b"released")
+            candidate = root / "candidate.exe"
+            args = argparse.Namespace(previous="1.8.11", evidence=root)
+
+            def setup(package, destination, log):
+                self.assertEqual(install, destination)
+                assembly.write_bytes(b"candidate" if package == candidate else b"released")
+
+            with mock.patch.object(qualify_updater, "prepare_base", return_value=install), \
+                    mock.patch.object(qualify_updater, "install_windows", side_effect=setup), \
+                    mock.patch.object(qualify_updater, "uninstall_windows") as uninstall, \
+                    mock.patch.object(qualify_updater, "smoke_startup") as startup:
+                qualify_updater.qualify_windows_setup(args, root, candidate, {})
+            self.assertEqual(3, startup.call_count)
+            self.assertEqual(2, uninstall.call_count)
+            self.assertEqual(b"released", assembly.read_bytes())
+
+    def test_windows_payload_ignores_renumbered_inno_bookkeeping_at_install_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            install = Path(temporary)
+            for name in ("unins000.dat", "unins001.exe", "Unins123.msg", "VaultSync.UI.dll"):
+                (install / name).touch()
+            tools = install / "tools"
+            tools.mkdir()
+            (tools / "unins002.exe").touch()
+            self.assertEqual({"VaultSync.UI.dll", str(Path("tools") / "unins002.exe")},
+                             set(qualify_updater.windows_payload(install)))
+
+    def test_windows_uninstaller_uses_an_absolute_log_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            install = Path(temporary)
+            uninstaller = install / "unins001.exe"
+            uninstaller.touch()
+            log = Path("evidence") / "uninstall.log"
+            with mock.patch.object(qualify_updater.subprocess, "run", side_effect=lambda *a, **kw: uninstaller.unlink()) as run:
+                qualify_updater.uninstall_windows(install, log)
+            self.assertIn(f"/LOG={log.resolve()}", run.call_args.args[0])
+
+    def test_debian_downgrade_requires_explicit_rollback_and_checks_installed_version(self):
+        package = Path("previous.deb")
+        with mock.patch.object(qualify_updater.subprocess, "run") as install, \
+                mock.patch.object(qualify_updater.subprocess, "check_output", return_value="1.8.11"):
+            qualify_updater.install_debian(package, "1.8.11")
+            self.assertNotIn("--allow-downgrades", install.call_args.args[0])
+            qualify_updater.install_debian(package, "1.8.11", rollback=True)
+            self.assertIn("--allow-downgrades", install.call_args.args[0])
+            with self.assertRaisesRegex(RuntimeError, "Unexpected installed"):
+                qualify_updater.install_debian(package, "1.9.0")
+
+    def test_full_installer_dispatch_binds_receipt_to_verified_source(self):
+        for system, name, method in (
+            ("Windows", "VaultSync-Setup-1.9.0.exe", "qualify_windows_setup"),
+            ("Linux", "VaultSync-1.9.0-linux-arm64.deb", "qualify_debian"),
+        ):
+            with self.subTest(system=system), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                package = root / name
+                package.write_bytes(b"installer")
+                evidence = root / "evidence"
+                args = argparse.Namespace(assets=root, previous="1.8.11", target="1.9.0", evidence=evidence,
+                                          installer_only=True, source_commit="a" * 40)
+                with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
+                                                 "GH_TOKEN": "test-token"}), \
+                        mock.patch.object(qualify_updater.platform, "system", return_value=system), \
+                        mock.patch.object(qualify_updater.platform, "machine", return_value="arm64"), \
+                        mock.patch.object(qualify_updater, "installer_asset", return_value=package) as asset, \
+                        mock.patch.object(qualify_updater, "qualification_workspace",
+                                          return_value=contextlib.nullcontext(root)), \
+                        mock.patch.object(qualify_updater, method) as qualify, mock.patch("builtins.print"):
+                    qualify_updater.qualify(args)
+                asset.assert_called_once_with(args, name)
+                self.assertNotIn("GH_TOKEN", qualify.call_args.args[-1])
+                receipt = json.loads((evidence / "updater-qualification.json").read_text())
+                self.assertEqual(args.source_commit, receipt["sourceCommit"])
+                self.assertIn("released payload restored and restarted", receipt["checks"])
 
     def test_full_payload_verification_detects_tampering(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -231,6 +356,47 @@ class UpdaterQualificationTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "integrity"):
                             qualify_updater.download_base("1.8.8", "package.exe", target)
 
+    def test_released_base_accepts_both_exact_official_owners(self):
+        payload = b"released package"
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "package.exe"
+            for owner in ("ATAC-Helicopter", "FGLabs-dev"):
+                with self.subTest(owner=owner):
+                    url = f"https://github.com/{owner}/VaultSync/releases/download/v1.8.10/package.exe"
+                    asset = {"name": "package.exe", "size": len(payload),
+                             "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
+                             "browser_download_url": url}
+                    with mock.patch.object(qualify_updater.urllib.request, "urlopen", side_effect=[
+                            io.BytesIO(json.dumps({"assets": [asset]}).encode()),
+                            io.BytesIO(payload)]) as open_url:
+                        qualify_updater.download_base("1.8.10", "package.exe", target)
+                        self.assertEqual(payload, target.read_bytes())
+                        self.assertEqual(url, open_url.call_args_list[1].args[0].full_url)
+
+    def test_released_base_rejects_wrong_owner_tag_name_or_ambiguous_asset(self):
+        valid_url = "https://github.com/FGLabs-dev/VaultSync/releases/download/v1.8.10/package.exe"
+        asset = {"name": "package.exe", "size": 1, "digest": "sha256:" + "a" * 64,
+                 "browser_download_url": valid_url}
+        invalid_urls = (
+            valid_url.replace("FGLabs-dev", "other"),
+            valid_url.replace("VaultSync/", "VaultSync-copy/"),
+            valid_url.replace("v1.8.10", "v1.8.9"),
+            valid_url.replace("package.exe", "different.exe"),
+            valid_url + "?unexpected=1",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "package.exe"
+            cases = [[dict(asset, browser_download_url=url)] for url in invalid_urls]
+            cases.extend([[], [asset, asset]])
+            for assets in cases:
+                with self.subTest(assets=assets), mock.patch.object(
+                        qualify_updater.urllib.request, "urlopen",
+                        return_value=io.BytesIO(json.dumps({"assets": assets}).encode())) as open_url:
+                    with self.assertRaises(ValueError):
+                        qualify_updater.download_base("1.8.10", "package.exe", target)
+                    self.assertEqual(1, open_url.call_count)
+                    self.assertFalse(target.exists())
+
     def test_qualification_orchestration_on_each_native_host(self):
         for system in ("Windows", "Linux", "Darwin"):
             with self.subTest(system=system), tempfile.TemporaryDirectory() as temporary:
@@ -265,7 +431,8 @@ class UpdaterQualificationTests(unittest.TestCase):
                 running.poll.return_value = None
                 with contextlib.ExitStack() as stack:
                     stack.enter_context(mock.patch.dict(os.environ,
-                        {"GITHUB_ACTIONS": "true", "RUNNER_TEMP": temporary}))
+                        {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
+                         "RUNNER_TEMP": temporary}))
                     stack.enter_context(mock.patch.object(qualify_updater.platform, "system", return_value=system))
                     stack.enter_context(mock.patch.object(qualify_updater.platform, "machine",
                                                           return_value="arm64" if system == "Darwin" else "x86_64"))

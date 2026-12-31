@@ -45,7 +45,7 @@ Compression remains off by default for new installations.
 
 An experimental VaultSync compressor is being developed separately. It is not
 used to write or restore backups in this version. See
-[compression development](../COMPRESSION_EVOLUTION.md) for the staged plan.
+[compression development](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/COMPRESSION_EVOLUTION.md) for the staged plan.
 
 ## Restore guidance
 - Before restore starts, VaultSync shows a confirmation dialog with a `What happens next` block.

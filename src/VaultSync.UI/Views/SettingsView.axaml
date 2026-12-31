@@ -193,7 +193,7 @@
                 </StackPanel>
 
                 <!-- Projects root -->
-                <Grid x:Name="ProjectsRootRow"
+                <Grid x:Name="ProjectsRootRow" IsVisible="{Binding !EditingLocations}"
                       ColumnDefinitions="*,Auto"
                       RowDefinitions="Auto,Auto"
                       RowSpacing="4"
@@ -223,6 +223,40 @@
                     <TextBlock Text="{infra:LocalizedString Key=Settings.Destinations.Browse}" />
                   </Button>
                 </Grid>
+
+                <StackPanel Spacing="8">
+                  <StackPanel IsVisible="{Binding EditingLocations}" Spacing="6">
+                    <TextBlock Text="{infra:LocalizedString Key=Locations.Title}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{infra:LocalizedString Key=Locations.Hint}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                    <ItemsControl ItemsSource="{Binding Locations}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LocationRow">
+                          <StackPanel Spacing="4" Margin="0,4">
+                            <Grid ColumnDefinitions="*,2*,Auto" ColumnSpacing="6">
+                              <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="{infra:LocalizedString Key=Settings.Credentials.Name}"/>
+                              <TextBox Grid.Column="1" Text="{Binding Path, Mode=TwoWay}" />
+                              <Button Grid.Column="2" Content="{infra:LocalizedString Key=Settings.Destinations.Browse}" Command="{Binding DataContext.AddLocation, ElementName=Root}" CommandParameter="{Binding}"/>
+                            </Grid>
+                            <WrapPanel ItemSpacing="8" LineSpacing="4">
+                              <CheckBox Content="{infra:LocalizedString Key=Settings.Destinations.ActiveToggle}" IsChecked="{Binding Enabled, Mode=TwoWay}"/>
+                              <ToggleButton Content="{infra:LocalizedString Key=Locations.Default}" IsEnabled="{Binding Enabled}" IsChecked="{Binding IsDefault, Mode=OneWay}" Command="{Binding DataContext.ChooseDefaultLocation, ElementName=Root}" CommandParameter="{Binding}"/>
+                              <Button Content="↑" Command="{Binding DataContext.MoveLocationUp, ElementName=Root}" CommandParameter="{Binding}"/>
+                              <Button Content="{infra:LocalizedString Key=Settings.Appearance.TagColors.Remove}" Command="{Binding DataContext.RemoveLocation, ElementName=Root}" CommandParameter="{Binding}"/>
+                              <TextBlock VerticalAlignment="Center" Text="{Binding Status}"/>
+                            </WrapPanel>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                  <WrapPanel ItemSpacing="8" LineSpacing="4">
+                    <Button Content="{infra:LocalizedString Key=Locations.Add}" Command="{Binding AddLocation}"/>
+                    <Button IsVisible="{Binding EditingLocations}" Content="{infra:LocalizedString Key=Common.Refresh}" Command="{Binding CheckLocations}"/>
+                    <Button IsVisible="{Binding EditingLocations}" Content="{infra:LocalizedString Key=Common.Save}" Command="{Binding SaveLocations}"/>
+                    <Button IsVisible="{Binding EditingLocations}" Content="{infra:LocalizedString Key=Common.Cancel}" Command="{Binding ResetLocations}"/>
+                  </WrapPanel>
+                  <TextBlock Text="{Binding LocationMessage}"/>
+                </StackPanel>
 
                 <!-- Resume last session -->
                 <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
@@ -668,6 +702,31 @@
                   </Grid>
                 </Border>
 
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,4,0,0">
+                  <TextBlock Text="{infra:LocalizedString Key=Settings.Backups.ArchiveFormat}"
+                             VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1"
+                            MinWidth="170"
+                            AutomationProperties.Name="{infra:LocalizedString Key=Settings.Backups.ArchiveFormat}"
+                            SelectedIndex="{Binding BackupFormatIndex, Mode=TwoWay}">
+                    <ComboBoxItem Content="{infra:LocalizedString Key=Settings.Backups.FormatFolder}" />
+                    <ComboBoxItem Content="{infra:LocalizedString Key=Settings.Backups.FormatZip}" />
+                  </ComboBox>
+                </Grid>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,4,0,0">
+                  <TextBlock Text="{infra:LocalizedString Key=Settings.Backups.ArchiveCompression}"
+                             VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1"
+                            MinWidth="170"
+                            AutomationProperties.Name="{infra:LocalizedString Key=Settings.Backups.ArchiveCompression}"
+                            SelectedIndex="{Binding ArchiveCompressionIndex, Mode=TwoWay}">
+                    <ComboBoxItem Content="{infra:LocalizedString Key=Settings.Backups.CompressionAuto}" />
+                    <ComboBoxItem Content="{infra:LocalizedString Key=Settings.Backups.CompressionFast}" />
+                    <ComboBoxItem Content="{infra:LocalizedString Key=Settings.Backups.CompressionOff}" />
+                  </ComboBox>
+                </Grid>
+
                 <Border x:Name="SettingsEncryptionCard"
                         Classes="card"
                         Margin="0,6,0,0"
@@ -676,27 +735,26 @@
                         BorderBrush="{DynamicResource BorderSoft}"
                         CornerRadius="14">
                   <StackPanel Spacing="10">
-                    <StackPanel Spacing="2">
-                      <TextBlock Text="{infra:LocalizedString Key=Settings.Encryption.Title}"
-                                 FontWeight="SemiBold" />
-                      <TextBlock Text="{infra:LocalizedString Key=Settings.Encryption.Description}"
-                                 Foreground="{DynamicResource TextSecondary}"
-                                 FontSize="11"
-                                 TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <Grid ColumnDefinitions="*,Auto">
-                      <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="{infra:LocalizedString Key=Settings.Encryption.Enable}" />
-                        <TextBlock Text="{infra:LocalizedString Key=Settings.Encryption.EnableDescription}"
-                                   Foreground="{DynamicResource TextSecondary}"
-                                   FontSize="11" />
-                      </StackPanel>
-                      <ToggleSwitch x:Name="SettingsEncryptionEnableToggle"
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    IsChecked="{Binding BackupEncryptionEnabled, Mode=TwoWay}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                      <TextBlock Text="{infra:LocalizedString Key=Settings.Encryption.Protection}"
+                                 FontWeight="SemiBold" VerticalAlignment="Center" />
+                      <ComboBox Grid.Column="1"
+                                AutomationProperties.Name="{infra:LocalizedString Key=Settings.Encryption.Protection}"
+                                SelectedIndex="{Binding BackupProtectionIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="{infra:LocalizedString Key=Settings.Encryption.ProtectionOff}" />
+                        <ComboBoxItem Content="{infra:LocalizedString Key=Settings.Encryption.ProtectionVaultSync}" />
+                        <ComboBoxItem Content="{infra:LocalizedString Key=Settings.Encryption.ProtectionPortableZip}" />
+                      </ComboBox>
                     </Grid>
+
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="{infra:LocalizedString Key=Settings.Encryption.PortableZipHelp}"
+                                 Foreground="{DynamicResource TextSecondary}" FontSize="11" TextWrapping="Wrap" />
+                      <TextBlock Text="{infra:LocalizedString Key=Settings.Encryption.VaultSyncHelp}"
+                                 Foreground="{DynamicResource TextSecondary}" FontSize="11" TextWrapping="Wrap" />
+                      <TextBlock Text="{infra:LocalizedString Key=Settings.Encryption.ProtectionScope}"
+                                 Foreground="{DynamicResource TextSecondary}" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
 
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Grid.Column="0" Spacing="2">
@@ -731,6 +789,9 @@
                                Foreground="{DynamicResource TextSecondary}"
                                FontSize="11"
                                TextWrapping="Wrap" />
+
+                    <TextBlock Text="{infra:LocalizedString Key=Settings.Encryption.PasswordHelp}"
+                               Foreground="{DynamicResource TextSecondary}" FontSize="11" TextWrapping="Wrap" />
 
                     <Grid ColumnDefinitions="*,Auto,Auto"
                           ColumnSpacing="8">
@@ -774,20 +835,6 @@
                     </Button>
                   </StackPanel>
                 </Border>
-
-                <!-- Compression -->
-                <Grid ColumnDefinitions="*,Auto"
-                      Margin="0,4,0,0">
-                  <StackPanel Grid.Column="0" Spacing="2">
-                    <TextBlock Text="{infra:LocalizedString Key=Settings.Backups.Compress}" />
-                    <TextBlock Text="{infra:LocalizedString Key=Settings.Backups.CompressDescription}"
-                               Foreground="{DynamicResource TextSecondary}"
-                               FontSize="11" />
-                  </StackPanel>
-                  <ToggleSwitch Grid.Column="1"
-                                VerticalAlignment="Center"
-                                IsChecked="{Binding UseBackupCompression, Mode=TwoWay}" />
-                </Grid>
 
                 <!-- rsync delta -->
                   <Grid ColumnDefinitions="*,Auto"
@@ -2050,6 +2097,17 @@
                       <Button Classes="action-ghost" Content="{infra:LocalizedString Key=Diagnostics.Review}" Command="{Binding ReviewDiagnosticReportsCommand}" />
                       <Button Classes="action-ghost" Content="{infra:LocalizedString Key=Diagnostics.PrivacyLink}" Command="{Binding DiagnosticPrivacyCommand}" />
                     </WrapPanel>
+                  </Grid>
+
+                  <Grid Margin="0,12,0,0" ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0" Spacing="6">
+                      <TextBlock Text="{infra:LocalizedString Key=Activity.Enable}" TextWrapping="Wrap" />
+                      <TextBlock Text="{infra:LocalizedString Key=Activity.Description}" TextWrapping="Wrap" FontSize="11" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" VerticalAlignment="Top"
+                                  AutomationProperties.Name="{infra:LocalizedString Key=Activity.Enable}"
+                                  OnContent="{infra:LocalizedString Key=Common.Yes}" OffContent="{infra:LocalizedString Key=Common.No}"
+                                  IsChecked="{Binding InstallationActivityEnabled, Mode=TwoWay}" />
                   </Grid>
 
                   <Border Classes="subtle-card"

@@ -228,6 +228,55 @@ public sealed class ReleaseManifestVerifierTests
                 extension => installer.InstallerName!.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData(Architecture.X64, false, false, ".AppImage")]
+    [InlineData(Architecture.X64, true, true, ".AppImage")]
+    [InlineData(Architecture.X64, false, true, ".deb")]
+    [InlineData(Architecture.Arm64, false, false, ".tar.gz")]
+    [InlineData(Architecture.Arm64, false, true, ".deb")]
+    public void LinuxInstallerSelection_UsesCompatibleMedia(
+        Architecture architecture, bool runningAsAppImage, bool canInstallDebianPackage, string extension)
+    {
+        var assets = CreatePlatformAssets();
+        assets.RemoveAll(asset => asset.Architecture == "arm64" &&
+            asset.Name.EndsWith(".AppImage", StringComparison.Ordinal));
+
+        var installer = Assert.IsType<ReleaseManifestAsset>(GitHubUpdateService.FindLinuxInstallerAsset(
+            assets, architecture, runningAsAppImage, canInstallDebianPackage));
+
+        Assert.EndsWith(extension, installer.Name, StringComparison.Ordinal);
+        Assert.Equal(architecture == Architecture.X64 ? "x64" : "arm64", installer.Architecture);
+    }
+
+    [Fact]
+    public void LinuxInstallerSelection_DoesNotOfferUnusableDebianPackage()
+    {
+        ReleaseManifestAsset debian = CreateAsset("VaultSync-1.8.7-linux-x64.deb", 30, "linux", "x64");
+        Assert.Null(GitHubUpdateService.FindLinuxInstallerAsset(
+            [debian], Architecture.X64, runningAsAppImage: false, canInstallDebianPackage: false));
+    }
+
+    [Fact]
+    public void LinuxInstallerSelection_DoesNotFallBackToAnotherArchitecture()
+    {
+        var intel = CreateAsset("VaultSync-1.8.7-linux-x64.AppImage", 30, "linux", "x64");
+        Assert.Null(GitHubUpdateService.FindLinuxInstallerAsset(
+            [intel], Architecture.Arm64, runningAsAppImage: false, canInstallDebianPackage: true));
+    }
+
+    [Theory]
+    [InlineData(Architecture.Arm64, "arm64")]
+    [InlineData(Architecture.X64, "x64")]
+    public void MacInstallerSelection_RequiresAnAssetForTheHost(Architecture architecture, string expected)
+    {
+        var assets = CreatePlatformAssets();
+        var selected = Assert.IsType<ReleaseManifestAsset>(
+            GitHubUpdateService.FindMacInstallerAsset(assets, architecture));
+        Assert.Equal(expected, selected.Architecture);
+        assets.Remove(selected);
+        Assert.Null(GitHubUpdateService.FindMacInstallerAsset(assets, architecture));
+    }
+
     [Fact]
     public void PlatformAssets_RejectUntrustedUrlsAndEmptyCollections()
     {
@@ -319,6 +368,41 @@ public sealed class ReleaseManifestVerifierTests
             invalidJson, invalidManifest, invalidHash, Tag, false, [invalidManifest]));
     }
 
+    [Theory]
+    [InlineData("ATAC-Helicopter", "ATAC-Helicopter")]
+    [InlineData("ATAC-Helicopter", "FGLabs-dev")]
+    [InlineData("FGLabs-dev", "FGLabs-dev")]
+    [InlineData("FGLabs-dev", "ATAC-Helicopter")]
+    public void MigrationManifest_AcceptsOnlyOfficialOwnerAliases(string manifestOwner, string apiOwner)
+    {
+        string json = CreateManifest().Replace("ATAC-Helicopter", manifestOwner, StringComparison.Ordinal);
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
+        string digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        List<GitHubUpdateService.GitHubAsset> published = CreateGitHubAssets(bytes.Length, digest)
+            .Select(asset => new GitHubUpdateService.GitHubAsset
+            {
+                Name = asset.Name,
+                BrowserDownloadUrl = asset.BrowserDownloadUrl?.Replace("ATAC-Helicopter", apiOwner, StringComparison.Ordinal),
+                Size = asset.Size,
+                Digest = asset.Digest
+            }).ToList();
+        Assert.True(GitHubUpdateService.TryGetReleaseManifestAsset(published, Tag, out var descriptor, out _, out var hash));
+        Assert.NotNull(descriptor);
+        Assert.NotNull(hash);
+        Assert.Single(GitHubUpdateService.ValidateDownloadedReleaseManifest(bytes, descriptor!, hash!, Tag, false, published)!);
+    }
+
+    [Theory]
+    [InlineData("https://github.com/other/VaultSync/releases/download/v1.8.7/asset")]
+    [InlineData("https://github.com/FGLabs-dev/VaultSync-copy/releases/download/v1.8.7/asset")]
+    [InlineData("https://github.com/FGLabs-dev/VaultSync/releases/download/v1.8.7/asset?x=1")]
+    [InlineData("https://github.com/FGLabs-dev/VaultSync/releases/download/v1.8.7/asset#x")]
+    [InlineData("https://someone@github.com/FGLabs-dev/VaultSync/releases/download/v1.8.7/asset")]
+    public void MigrationAsset_RejectsUntrustedUrls(string url)
+    {
+        Assert.False(GitHubUpdateService.TryGetTrustedReleaseAssetUri(url, out _));
+    }
+
     private static string CreateManifest()
     {
         var manifest = new
@@ -377,23 +461,24 @@ public sealed class ReleaseManifestVerifierTests
         }
 
         assets.Add(CreateAsset("VaultSync-1.8.7-setup.exe", 30));
-        assets.Add(CreateAsset("VaultSync-1.8.7-macos-apple-silicon.dmg", 30));
-        assets.Add(CreateAsset("VaultSync-1.8.7-macos-intel.dmg", 30));
+        assets.Add(CreateAsset("VaultSync-1.8.7-macos-apple-silicon.dmg", 30, "macos", "arm64"));
+        assets.Add(CreateAsset("VaultSync-1.8.7-macos-intel.dmg", 30, "macos", "x64"));
         foreach (string suffix in new[] { "linux-x64", "linux-arm64" })
         {
-            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.deb", 30));
-            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.AppImage", 30));
-            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.tar.gz", 30));
+            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.deb", 30, "linux", suffix["linux-".Length..]));
+            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.AppImage", 30, "linux", suffix["linux-".Length..]));
+            assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.tar.gz", 30, "linux", suffix["linux-".Length..]));
         }
 
         return assets;
     }
 
-    private static ReleaseManifestAsset CreateAsset(string name, long size) => new()
+    private static ReleaseManifestAsset CreateAsset(
+        string name, long size, string platform = "test", string architecture = "test") => new()
     {
         Name = name,
-        Platform = "test",
-        Architecture = "test",
+        Platform = platform,
+        Architecture = architecture,
         PackageKind = "test",
         SizeBytes = size,
         Sha256 = Hash,

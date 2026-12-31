@@ -15,6 +15,9 @@ public sealed class BackupArchiveCryptoService
 {
     public const string PlainArchiveFileName = "data.zip";
     public const string EncryptedArchiveFileName = "data.vse";
+    public const string PortableEncryptedArchiveFileName = "data.aes.zip";
+    public const int MaxRestorableZipEntries = 100_000;
+    public const long MaxRestorableZipBytes = 8L * 1024 * 1024 * 1024;
     public const string MetadataFileName = ".vaultsync_crypto.json";
     public const string EnvelopeMagic = "VSENC1";
     public const int CurrentEnvelopeVersion = 1;
@@ -52,7 +55,8 @@ public sealed class BackupArchiveCryptoService
         string backupFolder,
         string password,
         BackupEncryptionConfig config,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        BackupArchiveCompression compression = BackupArchiveCompression.Automatic)
     {
         if (string.IsNullOrWhiteSpace(backupFolder))
             throw new ArgumentException("Backup folder is required.", nameof(backupFolder));
@@ -62,6 +66,9 @@ public sealed class BackupArchiveCryptoService
         string plainArchivePath = Path.Combine(backupFolder, PlainArchiveFileName);
         if (!File.Exists(plainArchivePath))
             throw new FileNotFoundException("Archive backup artifact not found.", plainArchivePath);
+
+        if (config.Format == BackupProtectionFormat.PortableZipAes)
+            return EncryptPortableZip(backupFolder, plainArchivePath, password, compression, ct);
 
         string algorithm = ResolveAlgorithm(config.Algorithm);
         string kdfProfile = ResolveKdfProfile(config.KdfProfile);
@@ -108,6 +115,63 @@ public sealed class BackupArchiveCryptoService
         return new EncryptionResult(true, encryptedArchivePath, descriptor, encryptedBytes);
     }
 
+    private static EncryptionResult EncryptPortableZip(string backupFolder, string plainArchivePath, string password,
+        BackupArchiveCompression compression, CancellationToken ct)
+    {
+        string archivePath = Path.Combine(backupFolder, PortableEncryptedArchiveFileName);
+        string metadataPath = Path.Combine(backupFolder, MetadataFileName);
+        string tempArchivePath = $"{archivePath}.{Guid.NewGuid():N}.tmp";
+        string tempMetadataPath = $"{metadataPath}.{Guid.NewGuid():N}.tmp";
+        var descriptor = BackupCryptoDescriptor.Encrypted(PortableAesZipService.Algorithm, PortableAesZipService.KdfProfile, string.Empty);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            PortableAesZipService.Encrypt(plainArchivePath, tempArchivePath, password, compression, ct);
+            string metadata = JsonSerializer.Serialize(new
+            {
+                descriptor.FormatVersion,
+                descriptor.Algorithm,
+                descriptor.KdfProfile,
+                descriptor.KdfParamRef,
+                ArchiveCompression = compression
+            }, JsonOptions);
+            File.WriteAllText(tempMetadataPath, metadata, Encoding.UTF8);
+            ct.ThrowIfCancellationRequested();
+            File.Move(tempArchivePath, archivePath, overwrite: true);
+            File.Move(tempMetadataPath, metadataPath, overwrite: true);
+            File.Delete(plainArchivePath);
+            return new EncryptionResult(true, archivePath, descriptor, new FileInfo(archivePath).Length);
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested && ex is not OperationCanceledException)
+        {
+            // Closing a partially written ZIP entry can report incomplete data after cancellation.
+            throw new OperationCanceledException("Portable ZIP creation was cancelled.", ex, ct);
+        }
+        finally
+        {
+            TryDeleteFile(tempArchivePath);
+            TryDeleteFile(tempMetadataPath);
+        }
+    }
+
+    internal static string GetEncryptedArchiveFileName(BackupProtectionFormat format) =>
+        format == BackupProtectionFormat.PortableZipAes ? PortableEncryptedArchiveFileName : EncryptedArchiveFileName;
+
+    public static string? FindEncryptedArchive(string backupFolder)
+    {
+        string legacyArchive = Path.Combine(backupFolder, EncryptedArchiveFileName);
+        if (File.Exists(legacyArchive))
+            return legacyArchive;
+
+        return ReadArchiveMetadata(backupFolder) is
+               { Algorithm: PortableAesZipService.Algorithm, KdfProfile: PortableAesZipService.KdfProfile }
+            ? Path.Combine(backupFolder, PortableEncryptedArchiveFileName)
+            : null;
+    }
+
+    internal static BackupArchiveCompression ReadArchiveCompression(string backupFolder) =>
+        ReadArchiveMetadata(backupFolder)?.ArchiveCompression ?? BackupArchiveCompression.Automatic;
+
     public static bool TryReadDescriptor(string backupFolder, out BackupCryptoDescriptor descriptor, out bool isEncrypted)
     {
         descriptor = BackupCryptoDescriptor.Plain();
@@ -116,48 +180,52 @@ public sealed class BackupArchiveCryptoService
         if (string.IsNullOrWhiteSpace(backupFolder))
             return false;
 
-        try
+        if (ReadArchiveMetadata(backupFolder) is { } metadata)
         {
-            string metadataPath = Path.Combine(backupFolder, MetadataFileName);
-            if (File.Exists(metadataPath))
-            {
-                string json = File.ReadAllText(metadataPath);
-                BackupArchiveEnvelopeMetadata? metadata = JsonSerializer.Deserialize<BackupArchiveEnvelopeMetadata>(json, JsonOptions);
-                if (metadata is not null)
-                {
-                    descriptor = BackupCryptoDescriptor.Encrypted(
-                        metadata.Algorithm,
-                        metadata.KdfProfile,
-                        metadata.KdfParamRef,
-                        metadata.FormatVersion);
-                    isEncrypted = true;
-                    return true;
-                }
-            }
-
-            string encryptedArchivePath = Path.Combine(backupFolder, EncryptedArchiveFileName);
-            if (File.Exists(encryptedArchivePath))
-            {
-                descriptor = BackupCryptoDescriptor.Encrypted("unknown", "unknown", string.Empty);
-                isEncrypted = true;
-                return true;
-            }
+            descriptor = BackupCryptoDescriptor.Encrypted(metadata.Algorithm, metadata.KdfProfile,
+                metadata.KdfParamRef, metadata.FormatVersion);
+            isEncrypted = true;
+            return true;
         }
-        catch
+
+        if (File.Exists(Path.Combine(backupFolder, EncryptedArchiveFileName)))
         {
-            // Ignore malformed metadata and fall back to plain backup contract.
+            descriptor = BackupCryptoDescriptor.Encrypted("unknown", "unknown", string.Empty);
+            isEncrypted = true;
+            return true;
         }
 
         return false;
+    }
+
+    private static BackupArchiveEnvelopeMetadata? ReadArchiveMetadata(string backupFolder)
+    {
+        string metadataPath = Path.Combine(backupFolder, MetadataFileName);
+        if (!File.Exists(metadataPath))
+            return null;
+
+        try
+        {
+            using var input = File.OpenRead(metadataPath);
+            if (input.Length > MaximumMetadataBytes)
+                return null;
+
+            using var reader = new StreamReader(input, Encoding.UTF8);
+            return JsonSerializer.Deserialize<BackupArchiveEnvelopeMetadata>(reader.ReadToEnd(), JsonOptions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
     }
 
     public static long GetStoredArchiveSize(string backupFolder)
     {
         try
         {
-            string encryptedPath = Path.Combine(backupFolder, EncryptedArchiveFileName);
-            if (File.Exists(encryptedPath))
-                return new FileInfo(encryptedPath).Length;
+            string? encryptedPath = FindEncryptedArchive(backupFolder);
+            if (encryptedPath is not null)
+                return File.Exists(encryptedPath) ? new FileInfo(encryptedPath).Length : 0;
 
             string plainPath = Path.Combine(backupFolder, PlainArchiveFileName);
             if (File.Exists(plainPath))
@@ -184,11 +252,45 @@ public sealed class BackupArchiveCryptoService
         if (string.IsNullOrWhiteSpace(outputArchivePath))
             throw new ArgumentException("Output archive path is required.", nameof(outputArchivePath));
 
-        string encryptedArchivePath = Path.Combine(backupFolder, EncryptedArchiveFileName);
+        string encryptedArchivePath = FindEncryptedArchive(backupFolder) ?? Path.Combine(backupFolder, EncryptedArchiveFileName);
         if (!File.Exists(encryptedArchivePath))
             throw new FileNotFoundException("Encrypted backup artifact not found.", encryptedArchivePath);
 
+        if (Path.GetFileName(encryptedArchivePath) == PortableEncryptedArchiveFileName)
+        {
+            string tempPath = $"{outputArchivePath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputArchivePath))!);
+                PortableAesZipService.Decrypt(encryptedArchivePath, tempPath, password, ct);
+                ct.ThrowIfCancellationRequested();
+                File.Move(tempPath, outputArchivePath, overwrite: true);
+            }
+            finally
+            {
+                TryDeleteFile(tempPath);
+            }
+
+            return;
+        }
+
         EncryptedArchiveHeader header = ReadEncryptedArchiveHeader(encryptedArchivePath);
+        try
+        {
+            DecryptVaultSyncArchive(encryptedArchivePath, header, password, outputArchivePath, ct);
+        }
+        catch (InvalidOperationException ex) when (ex.Message == InvalidPasswordOrCorruptedMessage &&
+                                                   header.Metadata.PreservePasswordWhitespace != true &&
+                                                   !string.Equals(password, password.Trim(), StringComparison.Ordinal))
+        {
+            // Older versions could normalize passwords in enrollment or Secret Service lookup.
+            DecryptVaultSyncArchive(encryptedArchivePath, header, password.Trim(), outputArchivePath, ct);
+        }
+    }
+
+    private static void DecryptVaultSyncArchive(string encryptedArchivePath, EncryptedArchiveHeader header,
+        string password, string outputArchivePath, CancellationToken ct)
+    {
         byte[] saltBytes = Convert.FromBase64String(header.Metadata.SaltBase64);
         byte[] ivBytes = Convert.FromBase64String(header.Metadata.IvBase64);
         int iterations = header.Metadata.KdfIterations;
@@ -306,7 +408,8 @@ public sealed class BackupArchiveCryptoService
             KdfIterations = iterations,
             SaltBase64 = Convert.ToBase64String(salt),
             IvBase64 = Convert.ToBase64String(iv),
-            HmacAlgorithm = CurrentHmacAlgorithm
+            HmacAlgorithm = CurrentHmacAlgorithm,
+            PreservePasswordWhitespace = true
         };
     }
 
@@ -622,4 +725,6 @@ public sealed class BackupArchiveEnvelopeMetadata
     public string SaltBase64 { get; set; } = string.Empty;
     public string IvBase64 { get; set; } = string.Empty;
     public string HmacAlgorithm { get; set; } = BackupArchiveCryptoService.CurrentHmacAlgorithm;
+    public bool? PreservePasswordWhitespace { get; set; }
+    public BackupArchiveCompression? ArchiveCompression { get; set; }
 }

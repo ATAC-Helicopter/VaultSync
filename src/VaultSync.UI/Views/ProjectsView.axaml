@@ -974,6 +974,7 @@
           <!-- Actions: open folder + snapshot -->
 
           <StackPanel Grid.Row="1" Spacing="10">
+            <TextBlock IsVisible="{Binding !IsLocalSourceAvailable}" Text="{infra:LocalizedString Key=Destinations.Test.Unavailable}" />
             <WrapPanel ItemSpacing="8"
                        LineSpacing="8"
                        HorizontalAlignment="Left">
@@ -983,6 +984,8 @@
                     Command="{Binding DataContext.OpenFolderCommand, ElementName=Root}">
               <TextBlock Text="{infra:LocalizedString Key=Projects.Detail.OpenFolder}" />
             </Button>
+            <Button Classes="action-ghost" IsVisible="{Binding IsRegistered}" Click="OnRelocate"
+                    Content="{infra:LocalizedString Key=Locations.Relocate}"/>
             <Button x:Name="ProjectSnapshotButton"
                     Classes="action-primary"
                     Padding="14,8"

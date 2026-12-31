@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using System.Threading.Tasks;
 using VaultSync.Core.Services;
 using VaultSync.UI.Services;
 
@@ -8,6 +9,64 @@ namespace VaultSync.UI.Infrastructure;
 
 internal static class ProductDiagnosticWindows
 {
+    public static async Task ShowStartupNoticesAsync(Window? owner, ActiveInstallationReporter? activity)
+    {
+        if (owner is null) return;
+        if (activity is { NeedsNotice: true })
+            await ShowActivityNoticeAsync(owner, activity);
+        if (!App.IsShuttingDown)
+            ShowConsent(owner);
+    }
+
+    private static async Task ShowActivityNoticeAsync(Window owner, ActiveInstallationReporter activity)
+    {
+        var text = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var keepEnabled = new Button { IsDefault = true };
+        var disable = new Button();
+        var privacy = new Button();
+        var window = new Window
+        {
+            Width = 550, Height = 320, MinWidth = 380, MinHeight = 260,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new ScrollViewer
+            {
+                Content = new StackPanel
+                {
+                    Margin = new Thickness(24), Spacing = 16,
+                    Children =
+                    {
+                        text, new WrapPanel { ItemSpacing = 12, LineSpacing = 8, Children = { keepEnabled, disable, privacy } },
+                        status
+                    }
+                }
+            }
+        };
+        bool saveFailed = false;
+        void Refresh()
+        {
+            window.Title = T("Activity.Enable");
+            text.Text = T("Activity.FirstRun");
+            keepEnabled.Content = T("Common.Ok");
+            disable.Content = T("Activity.Disable");
+            privacy.Content = T("Diagnostics.PrivacyLink");
+            status.Text = saveFailed ? T("Diagnostics.SaveFailed") : string.Empty;
+        }
+        void Save(bool enabled)
+        {
+            if (activity.SetConsent(enabled)) window.Close();
+            else { saveFailed = true; Refresh(); }
+        }
+        keepEnabled.Click += (_, _) => Save(true);
+        disable.Click += (_, _) => Save(false);
+        privacy.Click += (_, _) => OpenPrivacy();
+        Refresh();
+        var language = LocalizationProvider.Service;
+        if (language is not null) language.LanguageChanged += Refresh;
+        try { await window.ShowDialog(owner); }
+        finally { if (language is not null) language.LanguageChanged -= Refresh; }
+    }
+
     public static void ShowConsent(Window? owner)
     {
         if (owner is null || ProductDiagnostics.HasDecision) return;

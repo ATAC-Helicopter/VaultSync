@@ -166,6 +166,66 @@ public sealed class BackupSkipNoChangesTests : IDisposable
         Assert.False(File.Exists(Path.Combine(backupPath, ".vaultsync_resume.json")));
     }
 
+    [Fact]
+    public async Task RunBackupAsync_ProtectionChange_CreatesPortableZipAndRestoresWithExactPassword()
+    {
+        const string password = "  fixture passphrase with spaces  ";
+        SqliteRepository repo = TestRepository.Create(_dbPath);
+        Project project = CreateProject(repo);
+        File.WriteAllText(Path.Combine(project.RootPath, "empty file.txt"), string.Empty);
+        string backupRoot = Directory.CreateDirectory(Path.Combine(_tempDir.Path, "format-switch")).FullName;
+        var config = new AppConfig();
+        config.Backups.Encryption.Enabled = true;
+        config.Backups.Encryption.KeyRef = "global-key-ref";
+        config.Backups.ArchiveCompression = BackupArchiveCompression.None;
+        var secrets = new BackupEncryptionSecretService(
+            (existing, _) => existing ?? "generated-key-ref",
+            (_, _, _, _) => password,
+            (_, _, _, _) => { },
+            (_, _) => { });
+        var service = new BackupService(repo, secrets, new FixedConfigStore(config, _dbPath));
+
+        BackupService.BackupRunResult vaultSync = await service.RunBackupAsync(project, backupRoot,
+            isAuto: true, useArchiveMode: false, skipIfNoChanges: true);
+        config.Backups.Encryption.Format = BackupProtectionFormat.PortableZipAes;
+        BackupService.BackupRunResult portable = await service.RunBackupAsync(project, backupRoot,
+            isAuto: true, useArchiveMode: false, skipIfNoChanges: true, enableCheckpointedRetry: true);
+
+        Assert.False(portable.SkippedForNoChanges);
+        Backup backup = repo.GetBackupById(portable.BackupId)!;
+        string portableFolder = Path.Combine(backupRoot, backup.Path);
+        Assert.True(backup.IsEncrypted);
+        Assert.Contains("zip-aes-256", backup.CryptoDescriptorJson);
+        string archivePath = Assert.Single(Directory.GetFiles(portableFolder, "*.zip"));
+        Assert.Equal(BackupArchiveCryptoService.PortableEncryptedArchiveFileName, Path.GetFileName(archivePath));
+        using (var zip = new ICSharpCode.SharpZipLib.Zip.ZipFile(archivePath) { Password = password })
+        {
+            var entry = zip.GetEntry("data.txt");
+            Assert.Equal(256, entry.AESKeySize);
+            Assert.Equal(ICSharpCode.SharpZipLib.Zip.CompressionMethod.Stored, entry.CompressionMethod);
+        }
+
+        foreach (int backupId in new[] { vaultSync.BackupId, portable.BackupId })
+        {
+            string source = Path.Combine(backupRoot, repo.GetBackupById(backupId)!.Path);
+            string target = Path.Combine(_tempDir.Path, $"restore-{backupId}");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => VaultSync.UI.Services.RestoreExecutionService.RestoreAsync(
+                source, target, password.Trim(), null, null, CancellationToken.None));
+            Assert.False(Directory.Exists(target));
+
+            await VaultSync.UI.Services.RestoreExecutionService.RestoreAsync(
+                source, target, password, null, null, CancellationToken.None);
+            Assert.Equal("backup me", File.ReadAllText(Path.Combine(target, "data.txt")));
+            Assert.Equal(0, new FileInfo(Path.Combine(target, "empty file.txt")).Length);
+        }
+
+        File.Delete(Path.Combine(portableFolder, BackupArchiveCryptoService.MetadataFileName));
+        string missingMetadataTarget = Path.Combine(_tempDir.Path, "restore-without-encryption-metadata");
+        await Assert.ThrowsAsync<FileNotFoundException>(() => VaultSync.UI.Services.RestoreExecutionService.RestoreAsync(
+            portableFolder, missingMetadataTarget, password, null, null, CancellationToken.None));
+        Assert.False(Directory.Exists(missingMetadataTarget));
+    }
+
     private Project CreateProject(SqliteRepository repo)
         => CreateProject(repo, "Project One", "data.txt", "backup me");
 

@@ -178,7 +178,8 @@ to implemented later CLI slices without changing ownership or claiming release.
 
 Use these draft PRs for ongoing work. Protected `release/*` refs retain their
 release identities and reviewed history; they are not necessarily the assembled
-preparation head. One release preparation PR targets Dev for each version.
+preparation head. The 1.9.0 stable review targets Stable after separate beta
+promotions through Dev. The remaining preparation PRs target Dev.
 
 | Release | Preparation head | Sole draft PR | Superseded preparation |
 | --- | --- | --- | --- |

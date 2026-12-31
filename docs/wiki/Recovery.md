@@ -78,31 +78,39 @@ Technical details:
 - [Privacy](../PRIVACY.md)
 
 
-## Disk-image development in 1.9.0
+## Offline system-disk recovery in the 1.9.0 beta program
 
-Full-disk recovery remains under development. Installed recovery components
-completed a measured 3 GiB Debian GPT/UEFI/ext4 capture, verified recovery
-copy, graphical restore, full read-back and source-absent restored-system boot
-in a disposable VM. This is **one fixture's measured evidence**, not a public
-beta, universally supported Linux profile or packaged recovery media.
-Rendering repair, media/capacity/fault qualification, application continuity,
-physical hardware and shared release gates remain open. See the
-[2026-11-10 installed loop receipt](../release-evidence/1.9-installed-linux-os-loop-2026-11-10.json).
+| Source system | Measured scope |
+| --- | --- |
+| Linux | Virtual GPT/UEFI disk, ext4, 512-byte logical sectors |
+| Windows | Virtual GPT/UEFI disk, NTFS, 512-byte logical sectors |
+| macOS Intel | A QEMU lab restored and booted a virtual disk. VaultSync APFS system recovery remains in development. |
+| macOS Apple Silicon | The December lab verified a restored APFS data image and cold-booted a separate restored Ventura guest. VaultSync APFS system recovery remains in development. |
 
-The development Recovery page now lets you choose the folder containing
-`image.metadata` and `payload.raw`. On Linux x64, **Verify image** checks content
-and partition layout in the isolated reader; **Cancel verification** stops it.
-macOS and Windows explain the Linux recovery-environment requirement. This panel
-does not restore or erase disks yet. A verified image is not proof that a system
-will boot. See [the current workflow and remaining steps](../DISK_RECOVERY_UI_1.9.md).
+The measured Linux and Windows profiles use a separate Linux x64 boot
+environment, with Secure Boot off and unencrypted offline source disks.
+Physical hardware and 4096-byte logical-sector profiles require their own
+qualification. See the [support matrix](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/release/disk-support-1.9.0.json).
+The [Apple Silicon lab](https://fglabs.dev/devlog/vaultsync-190-apple-silicon-recovery-tests)
+used macOS tools and a local APFS clone. The Intel and Apple Silicon lab results
+cover their respective virtual workflows.
+
+On Linux x64, **Recovery → Disk Recovery** verifies exported image contents
+and partition layout. Linux and Windows x64 can write a trusted prebuilt
+recovery USB image. Boot the separate environment to capture a system disk
+or open the graphical restore wizard. It displays the target, requires
+physical confirmation and reads the restored bytes back. A separately staged
+headless mode also uses the offline host. The desktop `vaultsync restore`
+command restores recorded folder backups. The final recovery medium still
+needs to be built and qualified for distribution. See the
+[recovery workflow](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/RECOVERY_USER_JOURNEY_1.9.md).
 
 ### What verification cannot guarantee
 
-A `Passed` drill in stable 1.8.9 checks stored file bytes and the safe
+A `Passed` file recovery drill checks stored file bytes and the safe
 restore plan within documented limits; it does **not** reinstall, boot or
 exercise an operating system. Even an independently booted 1.9 development
 image does not automatically prove database/application consistency, external
 account access, compatible drivers or future machine portability. Those checks
 need separately named procedures and measured results. See
-[recovery evidence levels and limitations](../RECOVERY_EVIDENCE_SCOPE_1.9.md).
-
+[recovery evidence levels and limitations](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/RECOVERY_EVIDENCE_SCOPE_1.9.md).

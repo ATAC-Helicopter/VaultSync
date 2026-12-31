@@ -203,6 +203,10 @@ jobs:
           fi
 
           if [[ "$channel" == "stable" ]]; then
+            if [[ "$target" == "1.9.0" && "$previous" != "1.8.11" ]]; then
+              echo 'Stable 1.9.0 requires the published 1.8.11 upgrade and rollback baseline.' >&2
+              exit 1
+            fi
             if [[ "$release_candidate" == "true" ]]; then
               expected_candidate_branch="release/${target}"
               if [[ "$branch" != "$expected_candidate_branch" ]]; then
@@ -234,12 +238,16 @@ jobs:
             --argjson linux "$INCLUDE_LINUX_PATCHES" \
             --arg target "$target" '
               {include: [
-                (if $windows then {os: "windows-latest", artifact: "windows-release-assets"} else empty end),
-                (if $macos or $target == "1.9.0-beta.2" or $target == "1.9.0-beta.3" then
-                   ("macos-latest", "macos-15-intel") | {os: ., artifact: "macos-release-assets"}
-                     + (if $macos then {} else {dmg: true} end)
+                (if $windows or $target == "1.9.0" then
+                   {os: "windows-latest", artifact: "windows-release-assets", patch: $windows}
                  else empty end),
-                (if $linux then ("ubuntu-latest", "ubuntu-24.04-arm") | {os: ., artifact: "linux-release-assets"} else empty end)
+                (if $macos or $target == "1.9.0" or $target == "1.9.0-beta.2" or $target == "1.9.0-beta.3" then
+                   ("macos-latest", "macos-15-intel") | {os: ., artifact: "macos-release-assets"}
+                     + {patch: $macos} + (if $macos then {} else {dmg: true} end)
+                 else empty end),
+                (if $linux or $target == "1.9.0" then
+                   ("ubuntu-latest", "ubuntu-24.04-arm") | {os: ., artifact: "linux-release-assets", patch: $linux}
+                 else empty end)
               ]}')"
           echo "updater_matrix=$updater_matrix" >> "$GITHUB_OUTPUT"
 
@@ -427,6 +435,7 @@ jobs:
         if: ${{ inputs.include_windows_patches }}
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           PATCH_BASE_VERSIONS: ${{ needs.validate.outputs.patch_base_versions_windows }}
           TARGET_VERSION: ${{ inputs.target_version }}
         run: |
@@ -441,12 +450,18 @@ jobs:
           }
           $previousArgs = foreach ($baseVersion in $baseVersions) { "--previous"; $baseVersion }
           $baseManifestArgs = @()
-          foreach ($baseVersion in ($baseVersions | Select-Object -Skip 1)) {
+          $referenceBases = if ($targetVersion -eq "1.9.0") { $baseVersions } else { $baseVersions | Select-Object -Skip 1 }
+          foreach ($baseVersion in $referenceBases) {
             $manifestDir = ".patch-bases/windows"
             New-Item -ItemType Directory -Force $manifestDir | Out-Null
             $manifestPath = Join-Path $manifestDir "$baseVersion.json"
-            $url = "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$baseVersion/vaultsync-patch-windows.json"
-            Invoke-WebRequest -Uri $url -OutFile $manifestPath
+            if ($targetVersion -eq "1.9.0") {
+              python -c "import sys; from pathlib import Path; from scripts.qualify_updater import download_base; download_base(sys.argv[1], sys.argv[2], Path(sys.argv[3]))" $baseVersion "vaultsync-patch-windows.json" $manifestPath
+              if ($LASTEXITCODE -ne 0) { throw "Published base patch manifest verification failed" }
+            } else {
+              $url = "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$baseVersion/vaultsync-patch-windows.json"
+              Invoke-WebRequest -Uri $url -OutFile $manifestPath
+            }
             $baseManifestArgs += "--base-manifest"
             $baseManifestArgs += "$baseVersion=$manifestPath"
           }
@@ -632,6 +647,7 @@ jobs:
       - name: Build patch assets
         if: ${{ inputs.include_macos_patches }}
         env:
+          GH_TOKEN: ${{ github.token }}
           PATCH_BASE_VERSIONS: ${{ needs.validate.outputs.patch_base_versions_macos }}
           TARGET_VERSION: ${{ inputs.target_version }}
         run: |
@@ -645,13 +661,20 @@ jobs:
           done <<< "$PATCH_BASE_VERSIONS"
           arm64_base_manifest_args=()
           x64_base_manifest_args=()
-          for base in "${base_versions[@]:1}"; do
+          reference_bases=( "${base_versions[@]:1}" )
+          if [[ "$TARGET_VERSION" == "1.9.0" ]]; then reference_bases=( "${base_versions[@]}" ); fi
+          for base in "${reference_bases[@]}"; do
             mkdir -p .patch-bases/macos-apple-silicon .patch-bases/macos-intel
             for platform in macos-apple-silicon macos-intel; do
               path=".patch-bases/$platform/$base.json"
-              curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
-                "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$base/vaultsync-patch-$platform.json" \
-                --output "$path"
+              if [[ "$TARGET_VERSION" == "1.9.0" ]]; then
+                python3 -c 'import sys; from pathlib import Path; from scripts.qualify_updater import download_base; download_base(sys.argv[1], sys.argv[2], Path(sys.argv[3]))' \
+                  "$base" "vaultsync-patch-$platform.json" "$path"
+              else
+                curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
+                  "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$base/vaultsync-patch-$platform.json" \
+                  --output "$path"
+              fi
             done
             arm64_base_manifest_args+=( --base-manifest "$base=.patch-bases/macos-apple-silicon/$base.json" )
             x64_base_manifest_args+=( --base-manifest "$base=.patch-bases/macos-intel/$base.json" )
@@ -838,6 +861,7 @@ jobs:
       - name: Build patch assets
         if: ${{ inputs.include_linux_patches }}
         env:
+          GH_TOKEN: ${{ github.token }}
           PATCH_BASE_VERSIONS: ${{ needs.validate.outputs.patch_base_versions_linux }}
           TARGET_VERSION: ${{ inputs.target_version }}
         run: |
@@ -851,13 +875,20 @@ jobs:
           done <<< "$PATCH_BASE_VERSIONS"
           x64_base_manifest_args=()
           arm64_base_manifest_args=()
-          for base in "${base_versions[@]:1}"; do
+          reference_bases=( "${base_versions[@]:1}" )
+          if [[ "$TARGET_VERSION" == "1.9.0" ]]; then reference_bases=( "${base_versions[@]}" ); fi
+          for base in "${reference_bases[@]}"; do
             mkdir -p .patch-bases/linux-x64 .patch-bases/linux-arm64
             for platform in linux-x64 linux-arm64; do
               path=".patch-bases/$platform/$base.json"
-              curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
-                "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$base/vaultsync-patch-$platform.json" \
-                --output "$path"
+              if [[ "$TARGET_VERSION" == "1.9.0" ]]; then
+                python3 -c 'import sys; from pathlib import Path; from scripts.qualify_updater import download_base; download_base(sys.argv[1], sys.argv[2], Path(sys.argv[3]))' \
+                  "$base" "vaultsync-patch-$platform.json" "$path"
+              else
+                curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
+                  "https://github.com/ATAC-Helicopter/VaultSync/releases/download/v$base/vaultsync-patch-$platform.json" \
+                  --output "$path"
+              fi
             done
             x64_base_manifest_args+=( --base-manifest "$base=.patch-bases/linux-x64/$base.json" )
             arm64_base_manifest_args+=( --base-manifest "$base=.patch-bases/linux-arm64/$base.json" )
@@ -927,8 +958,8 @@ jobs:
 
   updater-qualification:
     name: Executable updater qualification (${{ matrix.os }})
-    needs: [validate, windows, macos, linux]
-    if: ${{ !inputs.prepare_draft_from_run && (inputs.include_windows_patches || inputs.include_macos_patches || inputs.include_linux_patches || inputs.target_version == '1.9.0-beta.2' || inputs.target_version == '1.9.0-beta.3') }}
+    needs: [validate, windows, macos, linux, release-manifest]
+    if: ${{ !inputs.prepare_draft_from_run && (inputs.include_windows_patches || inputs.include_macos_patches || inputs.include_linux_patches || inputs.target_version == '1.9.0' || inputs.target_version == '1.9.0-beta.2' || inputs.target_version == '1.9.0-beta.3') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.validate.outputs.updater_matrix) }}
@@ -946,14 +977,35 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: updater-assets
+      - name: Download canonical manifest for stable installer qualification
+        if: ${{ inputs.target_version == '1.9.0' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: canonical-release-manifest
+          path: updater-manifest
       - name: Ensure virtual X11 is available for Linux startup smoke tests
         if: runner.os == 'Linux'
         run: |
-          if ! command -v xvfb-run >/dev/null; then
+          if ! command -v xvfb-run >/dev/null || ! command -v xdotool >/dev/null; then
             sudo -n apt-get update
-            sudo -n apt-get install -y xvfb
+            sudo -n apt-get install -y xvfb xdotool
           fi
+      - name: Exercise full installer upgrade and rollback from the published stable release
+        if: ${{ inputs.target_version == '1.9.0' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_VERSION: ${{ inputs.previous_version }}
+          TARGET_VERSION: ${{ inputs.target_version }}
+        run: |
+          manifest=updater-manifest/vaultsync-release-manifest.json
+          python scripts/release_manifest.py validate --manifest "$manifest"
+          python scripts/qualify_updater.py --assets updater-assets \
+            --previous "$PREVIOUS_VERSION" --target "$TARGET_VERSION" \
+            --evidence updater-evidence/installer --installer-only \
+            --source-commit "$GITHUB_SHA"
       - name: Exercise released updater and candidate installer
+        if: ${{ inputs.target_version != '1.9.0' || matrix.patch }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -965,7 +1017,7 @@ jobs:
           if [[ "$MACOS_DMG_ONLY" == "true" ]]; then options+=(--macos-dmg-only); fi
           python scripts/qualify_updater.py --assets updater-assets \
             --previous "$PREVIOUS_VERSION" --target "$TARGET_VERSION" \
-            --evidence updater-evidence "${options[@]}"
+            --evidence updater-evidence/patch "${options[@]}"
       - name: Preserve updater qualification evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1290,6 +1342,39 @@ jobs:
             --commit "$(jq -r '.head_sha' source-run.json)" --source-ref "$SOURCE_REF" \
             --bundle supply-chain/attestations/release-provenance.json \
             --trusted-root supply-chain/trusted-root.jsonl
+      - name: Download installed upgrade and rollback receipts for 1.9.0
+        if: ${{ inputs.target_version == '1.9.0' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.prepare_draft_from_run }}
+          pattern: updater-qualification-*
+          path: updater-receipts
+      - name: Verify installer qualification against the signed asset inventory
+        if: ${{ inputs.target_version == '1.9.0' }}
+        env:
+          TARGET_VERSION: ${{ inputs.target_version }}
+          PREVIOUS_VERSION: ${{ inputs.previous_version }}
+        run: |
+          set -euo pipefail
+          source_sha="$(jq -er '.head_sha' source-run.json)"
+          manifest=release-assets/vaultsync-release-manifest.json
+          while read -r runner asset; do
+            test -n "$runner"
+            digest="$(jq -er --arg name "$asset" '.assets[] | select(.name == $name) | .sha256' "$manifest")"
+            receipt="updater-receipts/updater-qualification-$runner/installer/updater-qualification.json"
+            jq -e --arg name "$asset" --arg sha "$source_sha" --arg digest "$digest" \
+              --arg target "$TARGET_VERSION" --arg previous "$PREVIOUS_VERSION" \
+              '.assetName == $name and .sourceCommit == $sha and .archiveSha256 == $digest
+               and .target == $target and .previous == $previous and .rollbackVerified == true' \
+              "$receipt" > /dev/null
+          done <<EOF
+          windows-latest VaultSync-Setup-${TARGET_VERSION}.exe
+          macos-latest VaultSync-${TARGET_VERSION}-macos-apple-silicon.dmg
+          macos-15-intel VaultSync-${TARGET_VERSION}-macos-intel.dmg
+          ubuntu-latest VaultSync-${TARGET_VERSION}-linux-x64.deb
+          ubuntu-24.04-arm VaultSync-${TARGET_VERSION}-linux-arm64.deb
+          EOF
       - name: Verify assets and upload only to the existing draft
         env:
           GH_TOKEN: ${{ github.token }}

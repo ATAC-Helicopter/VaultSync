@@ -36,6 +36,31 @@ and deletes pending records; already received/in-flight server processing or
 operator notices cannot be recalled by a local switch. A failed decision write
 is shown to the user and disables sending in the current process; filesystem
 permissions must be repaired to persist a choice across future launches.
+If sending is enabled again, a request cancelled by the previous choice does not
+delay delivery of newly queued reports.
+
+## Optional daily installation count
+
+The daily count defaults on in every desktop channel. The first launch of a
+desktop build with counting shows a notice before the first send. OK keeps
+counting on and Turn off counting saves a refusal. Dismissing the notice without
+choosing defers sending and leaves the notice pending for the next launch.
+Advanced settings can change the separate choice afterward. Existing choices
+carry over on update. After an enabled desktop startup or completed backup, the app can send the
+current UTC date and one random UUIDv4 to `/api/vaultsync/activity`. The local
+choice and daily token live outside exported/synced settings. The app reuses the
+same token for same-day retries, restarts and re-enabling. Turning off cancels
+in-flight local requests and prevents new sends. Already accepted contributions
+remain in the aggregate. A failed preference write disables sending for the
+current process and shows an error in Settings. The next maintenance pass or
+launch clears an expired token. Missed days are never backfilled.
+
+The independent receiver flag defaults off. The receiver deduplicates until UTC
+midnight and retains private daily totals for 30 days after the counted day.
+The metric describes participating installations on each day. It uses no
+account, hardware fingerprint, persistent identifier or request IP. Hosting
+providers still process transport metadata. The public endpoint cannot
+authenticate real installations, and a storage cap bounds each day's input.
 
 ## Exact payload schema 1
 
@@ -95,6 +120,9 @@ not add CLI consent commands or hidden CLI uploads.
 Beta additionally traces snapshot, backup, verification and restore entry points:
 started, completed, cancelled or failed, plus coarse elapsed buckets. Verification
 mismatches remain failed outcomes; completion is not proof of successful recovery.
+Backup runs that return a cancellation result record a cancelled outcome, just like
+those that throw a cancellation exception. A run that skips an unchanged source can
+complete without writing a new backup.
 Nested phase/outcome records are observations, not unique operation or user counts.
 Startup completion, clean shutdown, UI recovery after a detected hang and a
 maximum one-per-15-minute UI responsiveness sample add bounded context. No input,

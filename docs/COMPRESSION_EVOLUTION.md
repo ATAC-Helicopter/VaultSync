@@ -8,10 +8,12 @@ approve a new production format or promise its integration in the beta.
 
 ## Current backup behavior
 
-File archives remain standard ZIP/DEFLATE, optionally encrypted after compression.
-Existing archives are not rewritten. New installs still default to compression
-off. When archive compression is enabled, known compressed media/containers use
-Store, known text/code uses Optimal, and other extensions use Fastest.
+New installs default to folder backups. ZIP archive compression is a separate
+setting. Automatic uses Store for known compressed media and containers,
+Optimal for known text and code, and Fastest for other extensions. Fast skips
+the Optimal pass, and None stores all entries. With protection enabled, VaultSync
+writes either `.vse` around the ZIP or a portable WinZip AES-256 ZIP. Changing these
+settings applies to new backups. See the [backup encryption guide](wiki/Encryption.md).
 
 The first measured change adds `.unity`, `.prefab` and `.meta` to Optimal,
 including mixed-case extensions. Binary `.asset` retains Fastest. Legacy Unity

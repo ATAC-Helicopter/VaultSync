@@ -287,6 +287,30 @@ public sealed class ImportedProjectPresentationTests
         Assert.False(project.IsImported);
     }
 
+    [Fact]
+    public void TwoLocationsKeepUnrelatedNamesDistinctAndPreferTheRegisteredPath()
+    {
+        using var scope = new TestAppConfigScope();
+        string dir = scope.ConfigDirectory;
+        string a = Directory.CreateDirectory(Path.Combine(dir, "a", "App")).FullName;
+        string b = Directory.CreateDirectory(Path.Combine(dir, "b", "App")).FullName;
+        var config = new AppConfig
+        {
+            DbPath = Path.Combine(dir, "vault.db"),
+            ProjectRoots = [
+                new() { Id = "a", Name = "Disk A", Path = Path.GetDirectoryName(a)! },
+                new() { Id = "b", Name = "Disk B", Path = Path.GetDirectoryName(b)! }]
+        };
+        var repo = TestRepository.Create(config.DbPath);
+        int id = TestRepository.AddProject(repo, "App", b);
+        var items = BuildItems(config, [
+            new DiscoveredProject("App", a, null, null) { RootId = "a" },
+            new DiscoveredProject("App", b, null, null) { RootId = "b" }]);
+        Assert.Equal(2, items.Count);
+        Assert.Contains(items, p => p.ProjectId == id && p.Path == b && p.Name == "App");
+        Assert.Contains(items, p => p.ProjectId == 0 && p.Path == a && p.Name != "App" && p.LocationName == "Disk A");
+    }
+
     private static List<ProjectItemViewModel> BuildItems(AppConfig config, IReadOnlyList<DiscoveredProject> sources)
     {
         var viewModel = new ProjectsViewModel();

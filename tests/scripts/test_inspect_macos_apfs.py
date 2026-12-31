@@ -49,6 +49,27 @@ def fixture():
     }
 
 
+def silicon_fixture():
+    data = fixture()
+    partitions = data[INVENTORY]["AllDisksAndPartitions"][0]["Partitions"]
+    partitions[0]["Content"] = "Apple_APFS_ISC"
+    partitions.append({"DeviceIdentifier": "disk4s3", "Content": "Apple_APFS_Recovery"})
+    for partition, reference, uuid in [
+        ("disk4s1", "disk8", "00000000-1111-2222-3333-444444444444"),
+        ("disk4s3", "disk9", "00000000-1111-2222-3333-555555555555"),
+    ]:
+        device = reference + "s1"
+        data[CONTAINER]["Containers"].append({
+            "PhysicalStores": [{"DeviceIdentifier": partition}], "DesignatedPhysicalStore": partition,
+            "ContainerReference": reference, "APFSContainerUUID": uuid, "Fusion": False,
+            "Volumes": [{"DeviceIdentifier": device, "Encryption": False, "FileVault": False, "Locked": False}],
+        })
+        data["info", "-plist", device] = {
+            "DeviceIdentifier": device, "APFSContainerReference": reference, "MountPoint": "",
+        }
+    return data
+
+
 class MacosApfsInspectionTests(unittest.TestCase):
     def test_default_route_is_read_only_and_emits_only_coarse_evidence(self):
         data = fixture()
@@ -110,6 +131,39 @@ class MacosApfsInspectionTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(apfs.Refused, "^diskutil-observation-failed$"):
                     apfs.diskutil("list", "-plist", "external", "physical")
+
+    def test_silicon_layout_observes_system_group_and_both_auxiliary_containers(self):
+        data = silicon_fixture()
+        observe = mock.Mock(side_effect=lambda *args: data[args])
+        result = apfs.inspect("disk4", "disk5", observe, apple_silicon_layout=True)
+        self.assertEqual({"state": "lab-candidate-observed", "capacity_bytes": CAPACITY,
+                          "logical_sector_bytes": 512, "apfs_volume_count": 4,
+                          "apfs_auxiliary_container_count": 2}, result)
+        observe.assert_any_call(*GROUP)
+        for device in ("disk8s1", "disk9s1"):
+            observe.assert_any_call("info", "-plist", device)
+        with self.assertRaisesRegex(apfs.Refused, "unexpected-source-partitions"):
+            apfs.inspect("disk4", "disk5", observe)
+
+    def test_silicon_observation_refuses_absent_aliased_or_active_auxiliary_containers(self):
+        cases = [
+            (lambda d: d[INVENTORY]["AllDisksAndPartitions"][0]["Partitions"].pop(), "unexpected-source-partitions"),
+            (lambda d: d[CONTAINER]["Containers"].pop(), "single-apfs-container-required"),
+            (lambda d: d[CONTAINER]["Containers"][-1].update(ContainerReference="disk5"), "apfs-container-alias"),
+            (lambda d: d[CONTAINER]["Containers"][-1].update(ContainerReference="disk8"), "apfs-container-alias"),
+            (lambda d: d[CONTAINER]["Containers"][-1].update(
+                APFSContainerUUID=d[CONTAINER]["Containers"][-2]["APFSContainerUUID"]), "apfs-container-alias"),
+            (lambda d: d[BOOT].update(APFSContainerReference="disk8"), "source-is-running-system"),
+            (lambda d: d["info", "-plist", "disk9s1"].update(MountPoint="/Volumes/Recovery"),
+             "source-volume-mounted-or-unknown"),
+            (lambda d: d[CONTAINER]["Containers"][-1]["Volumes"][0].update(Locked=True),
+             "encrypted-or-unknown-apfs"),
+        ]
+        for change, reason in cases:
+            data = silicon_fixture()
+            change(data)
+            with self.subTest(reason=reason), self.assertRaisesRegex(apfs.Refused, reason):
+                apfs.inspect("disk4", "disk5", lambda *args: data[args], apple_silicon_layout=True)
 
     def test_cli_refuses_non_macos_without_invoking_diskutil(self):
         with mock.patch.object(sys, "platform", "linux"), mock.patch.object(

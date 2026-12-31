@@ -891,6 +891,22 @@ compatibility, and smoke tests on all supported operating systems.
 
 ---
 
+## 1.8.11 — Reliability & Maintenance
+
+**Status:** Published on 2026-12-10 as `v1.8.11`.
+**Working branch:** `release/1.8.11` (from Stable)
+**Previous version:** 1.8.10
+
+- [x] `VS-1898` `P1` Qualify maintenance release and updater migration readiness.
+  [Issue #906](https://github.com/ATAC-Helicopter/VaultSync/issues/906), [PR #907](https://github.com/ATAC-Helicopter/VaultSync/pull/907).
+  - Scope: dual-owner updater allowlist; backport BUG-19059 (#903) and AppImage fixes (#899); Dependabot alignment with the 1.9.0 candidate; release identity and qualification.
+  - Acceptance: exact candidate source passes CI, dependency compatibility (including existing SQLite and native rendering), and actual 1.8.10 upgrade qualification; old and new official release URLs validate; untrusted URLs and modified assets fail closed. No merge, publication or transfer until separately authorized.
+  - Preserve separate 1.9 development; forward-port maintenance changes without importing 1.9 work into Stable.
+
+See [candidate contract](docs/RELEASE_1.8.11.md).
+
+---
+
 ## 1.8.10 — Security and dependency maintenance
 
 **Status:** Published on 2026-11-15 as `v1.8.10`.
@@ -1284,6 +1300,10 @@ no support profile is promoted.
 - [ ] `BUG-19056` `P1` Keep ZIP staging outside the system temporary filesystem. Issue #877.
 - [ ] `BUG-19057` `P2` Investigate the Beta 1 UI watchdog reports on macOS ARM64. Issue #878.
 - [ ] `BUG-19058` `P2` Restore tray icon registration on Windows and Linux. Issue #886.
+- [ ] `BUG-19062` `P2` Investigate tray idle CPU and memory on Linux. Issue #938.
+    - Stop hidden destination animations, defer desktop pages until first use and reduce diagnostic wakeups in the tray. Verify the remaining reported CPU and memory behavior on the installed Wayland AppImage.
+- [ ] `BUG-19063` `P1` Prevent exclusion matching timeouts during snapshot scans. Issue #943.
+    - Preserve existing ignore matching semantics and qualify the fix through snapshot creation on the release candidate.
 - [ ] `BUG-19055` `P1` Verify stored ZIP payloads against their own snapshot after backup. Issue #876.
 - [ ] `BUG-19054` `P2` Render each Guide step once across navigation and language changes. Issue #873.
 - [ ] `BUG-19046` `P0` Avoid duplicate payload scans during offline image verification.
@@ -1682,7 +1702,9 @@ no support profile is promoted.
   - Acceptance: path refusal regressions, required Release and exact-head Sonar
     security gate; preserve existing outputs and final release/package gates.
     In progress, started 2026-10-25; no release qualification or Completed date.
-- [ ] `VS-1995` `P1` Show imported file-backup projects in Projects with origin labels.
+- [ ] `VS-1999` `P1` Manage and qualify multiple project roots. Issue #939.
+    - Review PR #935 and its Linux source identity follow-ups #936 and #937. Retain the mounted-source evidence and qualify the integrated candidate before promotion.
+- [x] `VS-1995` `P1` Show imported file-backup projects in Projects with origin labels. Issue #784.
   - Progress: imported projects remain visible without source paths. A local
     persisted import marker distinguishes origin from restore state; cards,
     compact rows and details display a translated label and source availability.
@@ -1710,6 +1732,10 @@ no support profile is promoted.
     retention stays bounded; policy 2 is beta-only on both client and receiver.
     Native Italian disclosure/default sending/disable are observed in isolation.
     See [current policy evidence](docs/release-evidence/1.9-beta-diagnostics-2026-10-20.md).
+  - The separate daily installation count defaults on with a first-run notice,
+    a local opt-out and a UTC-day token,
+    a dedicated receiver, and private aggregate totals. Qualify delivery on the
+    selected beta and staging receiver before enabling collection.
 - [ ] `VS-1996` `P2` Improve compatible ZIP compression and develop an isolated native codec design.
   - Progress (2026-10-13): generated Unity text/meta measurements support targeted
     `Optimal` compression. A bounded LZ77 Python prototype has raw fallback and
@@ -2711,6 +2737,10 @@ automation, performance, or incremental interface improvements.
 Use `2.0` only when VaultSync changes the authoritative unit users manage from
 backup/recovery operations to resilience outcomes and that change creates an
 intentional compatibility or migration boundary.
+
+The [incremental modularity proposal](docs/POST_1.9_MODULARITY.md) describes
+measurement and internal boundaries during 1.9, an optional module pilot for
+1.10, and the separate Resilience migration gate.
 
 ### Independent platform maintenance gates (LTS ownership)
 

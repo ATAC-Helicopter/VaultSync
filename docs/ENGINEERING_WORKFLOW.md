@@ -17,8 +17,9 @@ and [security](../SECURITY.md).
   in the entire history would require GitHub's **Squash and merge**,
   which is *not* a real merge commit. The default mainline here is `Stable`,
   not a separate branch named `main`.
-- For 1.9.0, independent fixes target `work/1.9-roadmap-realignment` and
-  enter `Dev` through the single consolidated release PR #736. Later releases
+- For 1.9.0, independent fixes target `work/1.9-roadmap-realignment`.
+  The consolidated stable review is PR #736 into `Stable`. Beta promotions
+  use separate PRs into `Dev`. Later releases
   retain their own sole preparation PR and predecessor integration gates.
 - Stable maintenance/security patches stay isolated from later 1.9 features;
   use the existing release PR and never publish directly from an unqualified

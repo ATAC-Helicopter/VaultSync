@@ -168,12 +168,13 @@ namespace VaultSync.UI.ViewModels
             {
                 int queuedCount = 0;
 
-                if (!string.IsNullOrWhiteSpace(cfg.ProjectsRoot) &&
-                    cfg.Backups.EnableMetadataSync &&
-                    cfg.Backups.AutoImportMetadata)
+                if (cfg.Backups.EnableMetadataSync && cfg.Backups.AutoImportMetadata)
                 {
-                    TryImportMetadataFromRoot(cfg.ProjectsRoot);
-                    queuedCount++;
+                    foreach (var location in ProjectDiscoveryService.DistinctMetadataRoots(cfg))
+                    {
+                        TryImportMetadataFromRoot(location.Path);
+                        queuedCount++;
+                    }
                 }
 
                 foreach (BackupDestination dest in AppViewModel.GetActiveDestinations(cfg))

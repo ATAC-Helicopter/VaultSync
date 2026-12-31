@@ -74,11 +74,11 @@ internal static class RestoreExecutionService
             string plainArchive = Path.Combine(
                 sourceDirectory,
                 BackupArchiveCryptoService.PlainArchiveFileName);
-            string encryptedArchive = Path.Combine(
-                sourceDirectory,
-                BackupArchiveCryptoService.EncryptedArchiveFileName);
+            string? encryptedArchive = BackupArchiveCryptoService.FindEncryptedArchive(sourceDirectory);
+            if (encryptedArchive is null && encryptionPassword is not null)
+                throw new FileNotFoundException("Encrypted backup artifact or metadata was not found.");
 
-            if (File.Exists(plainArchive))
+            if (encryptedArchive is null && File.Exists(plainArchive))
             {
                 Directory.CreateDirectory(extractedRoot);
                 await ExtractArchiveAsync(
@@ -91,11 +91,12 @@ internal static class RestoreExecutionService
                     cancellationToken).ConfigureAwait(false);
                 contentRoot = extractedRoot;
             }
-            else if (File.Exists(encryptedArchive))
+            else if (encryptedArchive is not null)
             {
                 if (string.IsNullOrWhiteSpace(encryptionPassword))
                     throw new InvalidOperationException("A password is required to restore encrypted backups.");
 
+                PrivateDataPermissions.EnsureDirectory(stagingRoot);
                 Directory.CreateDirectory(extractedRoot);
                 string stagingArchive = Path.Combine(
                     stagingRoot,

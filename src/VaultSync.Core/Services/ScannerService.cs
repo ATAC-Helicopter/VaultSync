@@ -56,23 +56,9 @@ public class ScannerService
                 if (_filter.ShouldExclude(root, path))
                     continue;
 
-                try
-                {
-                    var fi  = new FileInfo(path);
-                    string rel = Path.GetRelativePath(root, path).Replace('\\', '/');
-
-                    results.Add(new FileEntry(rel, fi.Length, fi.LastWriteTimeUtc, ""));
-                }
-                catch (IOException ex)
-                {
-                    // Skip unreadable files but log for diagnostics.
-                    _logger.Warning($"[ScannerService] IO error while scanning '{path}': {ex.Message}");
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    // Skip restricted files but log for diagnostics.
-                    _logger.Warning($"[ScannerService] Access denied while scanning '{path}': {ex.Message}");
-                }
+                var fi = new FileInfo(path);
+                string rel = Path.GetRelativePath(root, path).Replace('\\', '/');
+                results.Add(new FileEntry(rel, fi.Length, fi.LastWriteTimeUtc, ""));
             }
 
             // Cancellation can be requested while the final filesystem entry is
@@ -143,70 +129,11 @@ public class ScannerService
         }
     }
 
-    private IEnumerable<string> EnumerateDirectoryEntriesSafely(
-        string directory,
-        bool enumerateFiles)
-    {
-        IEnumerator<string>? enumerator = TryCreateDirectoryEnumerator(directory, enumerateFiles);
-        if (enumerator is null)
-            yield break;
+    private static IEnumerable<string> EnumerateDirectoryEntriesSafely(string directory, bool enumerateFiles) =>
+        enumerateFiles ? Directory.EnumerateFiles(directory) : Directory.EnumerateDirectories(directory);
 
-        try
-        {
-            while (MoveNextSafely(enumerator, directory, enumerateFiles))
-                yield return enumerator.Current;
-        }
-        finally
-        {
-            enumerator.Dispose();
-        }
-    }
-
-    private IEnumerator<string>? TryCreateDirectoryEnumerator(string directory, bool enumerateFiles)
-    {
-        try
-        {
-            IEnumerable<string> entries = enumerateFiles
-                ? Directory.EnumerateFiles(directory)
-                : Directory.EnumerateDirectories(directory);
-            return entries.GetEnumerator();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
-        {
-            string scope = enumerateFiles ? "directory" : "subdirectory scan";
-            _logger.Warning($"[ScannerService] Skipping {scope} '{directory}': {ex.Message}");
-            return null;
-        }
-    }
-
-    private bool MoveNextSafely(
-        IEnumerator<string> enumerator,
-        string directory,
-        bool enumeratingFiles)
-    {
-        try
-        {
-            return enumerator.MoveNext();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
-        {
-            string scope = enumeratingFiles ? "directory" : "subdirectory scan";
-            _logger.Warning($"[ScannerService] Skipping {scope} '{directory}': {ex.Message}");
-            return false;
-        }
-    }
-
-    private static bool IsLinkedPath(string path)
-    {
-        try
-        {
-            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileNotFoundException)
-        {
-            return true;
-        }
-    }
+    private static bool IsLinkedPath(string path) =>
+        (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
     private static StringComparison GetPathComparison()
         => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()

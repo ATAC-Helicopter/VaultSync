@@ -256,6 +256,7 @@ exit 0
 EOF
   chmod 755 "${deb_control_dir}/postrm"
 
+  chmod 0755 "$deb_root"
   dpkg-deb --root-owner-group --build "$deb_root" "${dist_dir}/${base_name}.deb"
 else
   echo "dpkg-deb is unavailable or cannot start; skipping Debian package." >&2

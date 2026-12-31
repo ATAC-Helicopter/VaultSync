@@ -26,7 +26,7 @@ separates implemented slices from pending engines and release evidence.
 
 ## Scoped recovery evidence in each release — 2026-11-11
 
-The [technical evidence contract](../RECOVERY_EVIDENCE_SCOPE_1.9.md)
+The [technical evidence contract](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/RECOVERY_EVIDENCE_SCOPE_1.9.md)
 clarifies the plan without adding releases or moving work IDs:
 1.9.0 independently records verified capture, target read-back and actual
 restored OS boot on qualified profiles; 1.9.1 inspects supported images
@@ -36,7 +36,8 @@ read-only; 1.9.2 proves clean-machine independent file/data recovery;
 recurring checks and possible isolated VM/application probes; 1.9.6–1.9.7
 apply byte-versus-semantics limits to BSC; 1.9.8 validates evidence and
 format compatibility for LTS. A passing checksum never certifies boot or
-arbitrary application behavior. No 1.9.0 public beta is available yet.
+arbitrary application behavior. [Beta 3](https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.9.0-beta.3)
+is the latest public preview. The stable review is tracked in [#736](https://github.com/ATAC-Helicopter/VaultSync/pull/736).
 
 ## One draft PR per release
 

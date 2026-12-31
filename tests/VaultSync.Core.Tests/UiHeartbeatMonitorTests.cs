@@ -32,4 +32,26 @@ public sealed class UiHeartbeatMonitorTests
         Assert.Equal(TimeSpan.FromSeconds(4), observation.Recovery);
         Assert.Equal(TimeSpan.FromSeconds(3), observation.Hang);
     }
+
+    [Fact]
+    public void BackgroundBeatsMaintainWatchdogWithoutInflatingForegroundSamples()
+    {
+        var monitor = new UiHeartbeatMonitor(0);
+        long second = Stopwatch.Frequency;
+        long sampleDue = 15 * 60 * second;
+
+        monitor.Beat(sampleDue, includeInLatencySamples: false);
+        Assert.Null(monitor.Poll(sampleDue + second).Hang);
+        Assert.Null(monitor.Poll(sampleDue + second).Sample);
+
+        monitor.Beat(sampleDue + second);
+        Assert.Null(monitor.Poll(sampleDue + second).Sample);
+        monitor.Beat(sampleDue + second + second / 4);
+        Assert.Equal(TimeSpan.FromMilliseconds(250), monitor.Poll(sampleDue + second + second / 4).Sample);
+
+        monitor.Beat(sampleDue + 2 * second, includeInLatencySamples: false);
+        Assert.NotNull(monitor.Poll(sampleDue + 5 * second).Hang);
+        monitor.Beat(sampleDue + 6 * second, includeInLatencySamples: false);
+        Assert.Equal(TimeSpan.FromSeconds(4), monitor.Poll(sampleDue + 6 * second).Recovery);
+    }
 }
