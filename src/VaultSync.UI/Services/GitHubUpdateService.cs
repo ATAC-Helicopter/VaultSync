@@ -640,7 +640,7 @@ namespace VaultSync.UI.Services
                     a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
             }
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                return FindMacInstallerAsset(assets);
+                return FindMacInstallerAsset(assets, RuntimeInformation.OSArchitecture);
             return RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
                 ? FindLinuxInstallerAsset(assets, RuntimeInformation.ProcessArchitecture,
                     !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("APPIMAGE")),
@@ -648,30 +648,21 @@ namespace VaultSync.UI.Services
                 : null;
         }
 
-        private static ReleaseManifestAsset? FindMacInstallerAsset(IReadOnlyCollection<ReleaseManifestAsset> assets)
+        internal static ReleaseManifestAsset? FindMacInstallerAsset(
+            IReadOnlyCollection<ReleaseManifestAsset> assets, Architecture architecture)
         {
-            string architectureMarker = RuntimeInformation.OSArchitecture == Architecture.Arm64
-                ? "macos-apple-silicon"
-                : "macos-intel";
-            return assets.FirstOrDefault(a =>
-                       a.Name is not null &&
-                       a.Name.Contains(architectureMarker, StringComparison.OrdinalIgnoreCase) &&
-                       a.Name.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
-                   ?? assets.FirstOrDefault(a =>
-                       a.Name is not null &&
-                       a.Name.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase));
+            string? architectureName = GetInstallerArchitecture(architecture);
+            return architectureName is null ? null : assets.FirstOrDefault(asset =>
+                string.Equals(asset.Platform, "macos", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(asset.Architecture, architectureName, StringComparison.OrdinalIgnoreCase) &&
+                asset.Name?.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase) == true);
         }
 
         internal static ReleaseManifestAsset? FindLinuxInstallerAsset(
             IReadOnlyCollection<ReleaseManifestAsset> assets, Architecture architecture,
             bool runningAsAppImage, bool canInstallDebianPackage)
         {
-            string? architectureName = architecture switch
-            {
-                Architecture.X64 => "x64",
-                Architecture.Arm64 => "arm64",
-                _ => null
-            };
+            string? architectureName = GetInstallerArchitecture(architecture);
             if (architectureName is null)
                 return null;
 
@@ -686,6 +677,13 @@ namespace VaultSync.UI.Services
                    ?? FindAsset(".tar.gz")
                    ?? debian;
         }
+
+        private static string? GetInstallerArchitecture(Architecture architecture) => architecture switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.Arm64 => "arm64",
+            _ => null
+        };
 
         private static bool CanInstallDebianPackage() =>
             PatchInstallService.FindExecutable("apt-get") is not null &&

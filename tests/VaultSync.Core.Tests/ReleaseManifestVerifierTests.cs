@@ -257,6 +257,27 @@ public sealed class ReleaseManifestVerifierTests
     }
 
     [Fact]
+    public void LinuxInstallerSelection_DoesNotFallBackToAnotherArchitecture()
+    {
+        var intel = CreateAsset("VaultSync-1.8.7-linux-x64.AppImage", 30, "linux", "x64");
+        Assert.Null(GitHubUpdateService.FindLinuxInstallerAsset(
+            [intel], Architecture.Arm64, runningAsAppImage: false, canInstallDebianPackage: true));
+    }
+
+    [Theory]
+    [InlineData(Architecture.Arm64, "arm64")]
+    [InlineData(Architecture.X64, "x64")]
+    public void MacInstallerSelection_RequiresAnAssetForTheHost(Architecture architecture, string expected)
+    {
+        var assets = CreatePlatformAssets();
+        var selected = Assert.IsType<ReleaseManifestAsset>(
+            GitHubUpdateService.FindMacInstallerAsset(assets, architecture));
+        Assert.Equal(expected, selected.Architecture);
+        assets.Remove(selected);
+        Assert.Null(GitHubUpdateService.FindMacInstallerAsset(assets, architecture));
+    }
+
+    [Fact]
     public void PlatformAssets_RejectUntrustedUrlsAndEmptyCollections()
     {
         List<ReleaseManifestAsset> untrusted = CreatePlatformAssets()
@@ -440,8 +461,8 @@ public sealed class ReleaseManifestVerifierTests
         }
 
         assets.Add(CreateAsset("VaultSync-1.8.7-setup.exe", 30));
-        assets.Add(CreateAsset("VaultSync-1.8.7-macos-apple-silicon.dmg", 30));
-        assets.Add(CreateAsset("VaultSync-1.8.7-macos-intel.dmg", 30));
+        assets.Add(CreateAsset("VaultSync-1.8.7-macos-apple-silicon.dmg", 30, "macos", "arm64"));
+        assets.Add(CreateAsset("VaultSync-1.8.7-macos-intel.dmg", 30, "macos", "x64"));
         foreach (string suffix in new[] { "linux-x64", "linux-arm64" })
         {
             assets.Add(CreateAsset($"VaultSync-1.8.7-{suffix}.deb", 30, "linux", suffix["linux-".Length..]));
