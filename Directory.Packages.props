@@ -12,8 +12,8 @@
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
 
     <!-- CLI -->
-    <PackageVersion Include="Spectre.Console" Version="0.57.2" />
-    <PackageVersion Include="Spectre.Console.Cli" Version="0.57.2" />
+    <PackageVersion Include="Spectre.Console" Version="0.58.0" />
+    <PackageVersion Include="Spectre.Console.Cli" Version="0.58.0" />
 
     <!-- Avalonia UI -->
     <PackageVersion Include="Avalonia" Version="12.2.2" />
