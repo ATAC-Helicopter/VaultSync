@@ -71,7 +71,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 - [BUG-19014] Preserve unfinished History drafts when refreshing the same selected snapshot.
 - [BUG-19015] Restore the most recently visited page at startup.
 - [BUG-19001] Require explicit authorization before removing projects during unattended execution.
-- [BUG-18154] Keep Linux AppImage updates available from the menu and at login.
+- [BUG-18154] Match Linux updates to the installed architecture, choose usable packages, and keep AppImage updates available at login.
 - [BUG-19059] Recompute deferred backup hashes for changed files before verification.
 - [BUG-19060] Establish missing reference hashes before copying and prevent later source edits from rewriting committed backup references. (@ameenalqershi)
 - [BUG-19062] Stop destination status animations while VaultSync is hidden or minimized and in Linux performance mode. (#938)

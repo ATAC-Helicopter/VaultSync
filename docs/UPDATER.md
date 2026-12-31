@@ -153,6 +153,11 @@ binary or `vaultsync` launcher. Linux AppImage updates use the same deferred
 relaunch pattern because launching the downloaded AppImage while the old app is
 still alive can be consumed by the single-instance guard.
 
+Linux offers media for the running architecture. An AppImage installation
+prefers an AppImage update. A Debian package requires `dpkg`, `apt-get` and
+`pkexec`. When those tools are unavailable, VaultSync offers the AppImage or
+tar archive for the same architecture, if present.
+
 ## Release Validation
 After publishing assets, verify:
 - canonical release manifest resolves and passes schema v1 validation
