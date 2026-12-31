@@ -7,6 +7,25 @@ The development branch is `work/1.9-roadmap-realignment`, with draft
 `Stable`. Beta promotions use `Dev`. The branch `release/1.9.0` is the
 protected release identity.
 
+## Final integration review — 2026-12-31
+
+The release candidate is reviewed in [#941](https://github.com/ATAC-Helicopter/VaultSync/pull/941)
+before promotion through #736. The consolidated candidate includes backup
+overlap coverage (#905), independent ZIP verification cases (#909), archive
+staging fault coverage (#912), the 1.8.11 maintenance verification follow-up
+(#915), the OpenCover changelog follow-up (#914), visible Linux startup
+qualification (#922), and the isolated Apple Silicon lab tooling (#945).
+
+The rendering versions from #944 and the CodeQL pins from #942 are already
+in the candidate. The experimental APFS detached-file CLI in #946 remains
+under native lab qualification. Its macOS fixture refused the observed GPT
+layout. macOS system recovery remains open under #497.
+
+Use the published 1.8.11 as the installed update and rollback baseline. Final
+packages require the approved release identity and the signed asset inventory.
+See [the updater contract](UPDATER.md) and [What's New](WHATS_NEW.md) for the
+delivery paths and user-facing changes.
+
 ## Stable release gates — 2026-12-18
 
 - Review and qualify the combined multi-project-root candidate under

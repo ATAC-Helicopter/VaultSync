@@ -41,8 +41,10 @@ VaultSync or AES-compatible ZIP tools. VaultSync `.vse` encrypts file names and
 contents, and opens in VaultSync with the original password. See the
 [backup encryption guide](wiki/Encryption.md) for password setup and rotation.
 
-When verification is enabled, ZIP backups are checked against the snapshot they
-contain. Failed parallel archive uploads retry in a single stream before
+When verification is enabled, stored folders and ZIP backups are checked
+against the snapshot recorded for that backup. VaultSync reports missing
+reference hashes separately from changed or unreadable files. Failed parallel
+archive uploads retry in a single stream before
 publishing a backup. Snapshot exclusion rules with multiple wildcards can be
 matched without the reported scan timeout. Desktop pages load on first use and
 keep their state when you navigate away. The dashboard has
@@ -51,9 +53,11 @@ during this session. The tray uses less CPU when the main window is hidden.
 
 ### Updating and recovery limits
 
-Final packages and the bootable medium are in qualification. Stable upgrade
-tests use the published 1.8.11 packages. Use the verified full installer if
-the updater cannot verify the installed version or package layout. See the
+Final packages and the bootable medium are in qualification. The stable
+upgrade and rollback baseline is the published 1.8.11. The updater offers the
+full installer when an overlay would leave obsolete files, or when the installed
+version or package layout requires it. On Windows, setup removes the retired
+chart and font libraries. See the
 [release contract](RELEASE_1.9.0.md) and [changelog](../CHANGELOG.md).
 
 ## [1.9.0-beta.2]
