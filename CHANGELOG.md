@@ -7,7 +7,7 @@ Historical technical detail is retained in the [detail archive](docs/release-evi
 
 ## [Unreleased]
 
-**Target version:** `1.9.0-beta.3`. This section consolidates the 1.9.0 stable candidate and changes from [Beta 1][1.9.0-beta.1], [Beta 2][1.9.0-beta.2] and [Beta 3][1.9.0-beta.3]. Build metadata retains the last beta identity until release approval.
+**Target version:** `1.9.0`. This section consolidates the stable candidate and changes from [Beta 1][1.9.0-beta.1], [Beta 2][1.9.0-beta.2] and [Beta 3][1.9.0-beta.3]. The installed upgrade and rollback baseline is the published 1.8.11.
 
 See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [development ledger](docs/release-evidence/1.9-changelog-development-ledger-2026-11-18.md) for engineering detail.
 

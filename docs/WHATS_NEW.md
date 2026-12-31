@@ -1,12 +1,5 @@
 # What's New
 
-## [1.9.0-beta.3]
-
-- Linux AppImage updates install in a persistent location used by the app menu
-  and login startup.
-- The UI watchdog records stalls and recovery from a background thread.
-- Offline recovery retains the measured Linux ext4 and Windows NTFS profiles.
-
 ## [1.9.0] — Stable candidate
 
 ### Recovery Horizon
@@ -59,6 +52,13 @@ full installer when an overlay would leave obsolete files, or when the installed
 version or package layout requires it. On Windows, setup removes the retired
 chart and font libraries. See the
 [release contract](RELEASE_1.9.0.md) and [changelog](../CHANGELOG.md).
+
+## [1.9.0-beta.3]
+
+- Linux AppImage updates install in a persistent location used by the app menu
+  and login startup.
+- The UI watchdog records stalls and recovery from a background thread.
+- Offline recovery retains the measured Linux ext4 and Windows NTFS profiles.
 
 ## [1.9.0-beta.2]
 

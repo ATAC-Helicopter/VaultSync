@@ -21,8 +21,10 @@ in the candidate. The experimental APFS detached-file CLI in #946 remains
 under native lab qualification. Its macOS fixture refused the observed GPT
 layout. macOS system recovery remains open under #497.
 
-Use the published 1.8.11 as the installed update and rollback baseline. Final
-packages require the approved release identity and the signed asset inventory.
+The stable candidate identifies itself as 1.9.0 and uses the published 1.8.11
+as its sole installed update and rollback predecessor. The tracked website
+metadata continues to list 1.8.11 as the published stable release. Final
+packages require protected review and a verified release asset inventory.
 See [the updater contract](UPDATER.md) and [What's New](WHATS_NEW.md) for the
 delivery paths and user-facing changes.
 
