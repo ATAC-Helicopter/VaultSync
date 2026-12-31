@@ -127,6 +127,33 @@ namespace VaultSync.Core.Config
             }
         }
 
+        /// <summary>Read configuration for an inspection command without persisting defaults or emitting diagnostics to stdout.</summary>
+        public static AppConfig ReadForInspection()
+        {
+            if (!File.Exists(ConfigFilePath) && !File.Exists(ConfigBackupFilePath))
+                return new AppConfig();
+
+            try
+            {
+                return JsonSerializer.Deserialize<AppConfig>(ReadConfigWithRetry(ConfigFilePath), JsonOptions)
+                    ?? throw new InvalidDataException("Configuration is empty.");
+            }
+            catch (Exception primaryError) when (primaryError is IOException or JsonException or InvalidDataException)
+            {
+                if (!File.Exists(ConfigBackupFilePath))
+                    throw new InvalidDataException("Configuration cannot be read for inspection.", primaryError);
+                try
+                {
+                    return JsonSerializer.Deserialize<AppConfig>(ReadConfigWithRetry(ConfigBackupFilePath), JsonOptions)
+                        ?? throw new InvalidDataException("Backup configuration is empty.");
+                }
+                catch (Exception backupError) when (backupError is IOException or JsonException or InvalidDataException)
+                {
+                    throw new InvalidDataException("Configuration and its backup cannot be read for inspection.", backupError);
+                }
+            }
+        }
+
         private static void TrySetFirstLoadState(bool missingConfig)
         {
             int state = missingConfig ? 1 : 2;
@@ -135,27 +162,103 @@ namespace VaultSync.Core.Config
 
         public static void Save(AppConfig config)
         {
-            PrivateDataPermissions.EnsureDirectory(ConfigDir);
-            PreserveDurableConfigValues(config);
-            string json = JsonSerializer.Serialize(config, JsonOptions);
-            WriteConfigWithRetry(json);
-            RememberLastKnownGood(config);
-            RuntimeLog.UpdateFromConfig(config);
+            SaveAsync(config).GetAwaiter().GetResult();
         }
 
-        public static async Task SaveAsync(AppConfig config, CancellationToken ct = default)
+        public static Task SaveAsync(AppConfig config, CancellationToken ct = default) =>
+            SaveCoreAsync(config, null, 0, ct);
+
+        // Only explicit edits can replace a committed collection. Ordinary settings
+        // saves always take the current collection, including an intentional removal.
+        public static Task UpdateProjectRootsAsync(IEnumerable<ProjectRootConfig> roots,
+            long expectedRevision, CancellationToken ct = default) =>
+            SaveCoreAsync(null, ProjectRootConfig.Validate(roots), expectedRevision, ct);
+
+        private static async Task SaveCoreAsync(AppConfig? config, List<ProjectRootConfig>? edits,
+            long expectedRevision, CancellationToken ct)
         {
             PrivateDataPermissions.EnsureDirectory(ConfigDir);
-            PreserveDurableConfigValues(config);
-            string json = JsonSerializer.Serialize(config, JsonOptions);
-            await WriteConfigWithRetryAsync(json, ct).ConfigureAwait(false);
-            RememberLastKnownGood(config);
-            RuntimeLog.UpdateFromConfig(config);
+            await SaveGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                using var lease = await AcquireWriteLeaseAsync(ct).ConfigureAwait(false);
+                var current = TryLoadPersistedConfigForPreservation(ConfigFilePath);
+                if (edits is not null)
+                {
+                    if (current is null && File.Exists(ConfigFilePath))
+                        throw new InvalidDataException("Cannot edit roots in an unreadable configuration.");
+                    config = current ?? new AppConfig();
+                    if (config.ProjectRootsRevision != expectedRevision)
+                        throw new InvalidOperationException("Project locations changed. Reload before editing.");
+                    if (current is { ProjectRoots: null })
+                    {
+                        string backup = Path.Combine(ConfigDir, "appsettings.before-project-roots.json");
+                        if (!File.Exists(backup))
+                        {
+                            File.Copy(ConfigFilePath, backup);
+                            PrivateDataPermissions.RestrictFile(backup);
+                        }
+                    }
+                    config.ProjectRoots = edits;
+                    config.ProjectRootsRevision = checked(expectedRevision + 1);
+                }
+                else
+                {
+                    ArgumentNullException.ThrowIfNull(config);
+                    var saved = current ?? TryLoadPersistedConfigForPreservation(ConfigBackupFilePath)
+                        ?? GetLastKnownGoodClone();
+                    if (saved?.ProjectRoots is not null)
+                    {
+                        config.ProjectRoots = ProjectRootConfig.Validate(saved.ProjectRoots);
+                        config.ProjectRootsRevision = saved.ProjectRootsRevision;
+                    }
+                    else if (config.ProjectRoots is not null)
+                    {
+                        config.ProjectRoots = ProjectRootConfig.Validate(config.ProjectRoots);
+                    }
+                    else if (string.IsNullOrWhiteSpace(config.ProjectsRoot))
+                        config.ProjectsRoot = saved?.ProjectsRoot?.Trim() ?? string.Empty;
+                }
+                PreserveMetadataImportCache(config);
+                PreserveMetadataMergeBases(config);
+                await WriteConfigWithRetryAsync(JsonSerializer.Serialize(config, JsonOptions), ct).ConfigureAwait(false);
+                RememberLastKnownGood(config);
+                RuntimeLog.UpdateFromConfig(config);
+            }
+            finally
+            {
+                SaveGate.Release();
+            }
+        }
+
+        private static async Task<FileStream> AcquireWriteLeaseAsync(CancellationToken ct)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    return File.Open(Path.Combine(ConfigDir, "appsettings.lock"),
+                        FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                }
+                catch (IOException) when (attempt < ConfigWriteMaxAttempts)
+                {
+                    await Task.Delay(ConfigWriteInitialDelayMs * attempt, ct).ConfigureAwait(false);
+                }
+            }
         }
 
         public static string GetDefaultDbPath()
         {
             return Path.Combine(GetDefaultDataDir(), "vaultsync.db");
+        }
+
+        /// <summary>Resolve the default database location without creating its directory.</summary>
+        public static string GetDefaultDbPathForInspection()
+        {
+            string directory = ResolveIsolatedConfigDir() ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VaultSync");
+            return Path.Combine(directory, "vaultsync.db");
         }
 
         public static string ResolveDbPath(AppConfig? config = null)
@@ -166,62 +269,22 @@ namespace VaultSync.Core.Config
                 : cfg.DbPath;
         }
 
-        private static void WriteConfigWithRetry(string json)
-        {
-            int delay = ConfigWriteInitialDelayMs;
-
-            SaveGate.Wait();
-            try
-            {
-                for (int attempt = 1; attempt <= ConfigWriteMaxAttempts; attempt++)
-                {
-                    try
-                    {
-                        WriteConfigOnce(json);
-                        return;
-                    }
-                    catch (IOException) when (attempt < ConfigWriteMaxAttempts)
-                    {
-                        Thread.Sleep(delay);
-                        delay *= 2;
-                    }
-                }
-
-                WriteConfigOnce(json);
-            }
-            finally
-            {
-                SaveGate.Release();
-            }
-        }
-
         private static async Task WriteConfigWithRetryAsync(string json, CancellationToken ct)
         {
             int delay = ConfigWriteInitialDelayMs;
-
-            await SaveGate.WaitAsync(ct).ConfigureAwait(false);
-            try
+            for (int attempt = 1; ; attempt++)
             {
-                for (int attempt = 1; attempt <= ConfigWriteMaxAttempts; attempt++)
+                ct.ThrowIfCancellationRequested();
+                try
                 {
-                    try
-                    {
-                        WriteConfigOnce(json);
-                        return;
-                    }
-                    catch (IOException) when (attempt < ConfigWriteMaxAttempts)
-                    {
-                        await Task.Delay(delay, ct).ConfigureAwait(false);
-                        delay *= 2;
-                    }
+                    WriteConfigOnce(json);
+                    return;
                 }
-
-                // Last attempt: allow exception to surface for diagnostics.
-                WriteConfigOnce(json);
-            }
-            finally
-            {
-                SaveGate.Release();
+                catch (IOException) when (attempt < ConfigWriteMaxAttempts)
+                {
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                    delay *= 2;
+                }
             }
         }
 
@@ -341,28 +404,6 @@ namespace VaultSync.Core.Config
                 : $"{message}: {ex.GetType().Name} - {ex.Message}";
 
             Console.WriteLine($"[AppConfigStore] {detail}");
-        }
-
-        private static void PreserveDurableConfigValues(AppConfig config)
-        {
-            PreserveProjectsRoot(config);
-            PreserveMetadataImportCache(config);
-            PreserveMetadataMergeBases(config);
-        }
-
-        private static void PreserveProjectsRoot(AppConfig config)
-        {
-            if (!string.IsNullOrWhiteSpace(config.ProjectsRoot))
-                return;
-
-            AppConfig? persisted = TryLoadPersistedConfigForPreservation(ConfigFilePath)
-                            ?? TryLoadPersistedConfigForPreservation(ConfigBackupFilePath)
-                            ?? GetLastKnownGoodClone();
-            if (string.IsNullOrWhiteSpace(persisted?.ProjectsRoot))
-                return;
-
-            config.ProjectsRoot = persisted.ProjectsRoot.Trim();
-            RuntimeLog.WriteVerbose("[Config] Save preserved existing ProjectsRoot because the pending save had an empty value.");
         }
 
         private static void PreserveMetadataImportCache(AppConfig config)

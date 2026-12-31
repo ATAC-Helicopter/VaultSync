@@ -1,36 +1,105 @@
 # What's New
 
-## [1.9.0]
+## [1.9.0] — Stable candidate
 
-Recovery Horizon is in planning and architecture work. Its approved scope includes
-disk and bootable recovery foundations and a full CLI rework for practical
-terminal and automation workflows. These capabilities have not shipped. The development CLI now includes grouped
-`projects`, `snapshots`, and `recovery` commands, candidate folder discovery,
-and an explicitly named `mirror` command. Project inspection adds explicit IDs,
-filtered/limited listings, and opt-in versioned JSON via `--output json` with
-read-only database access. Snapshot history and diffs now support the same versioned, read-only result
-contract. A new snapshot detail view reports change summaries, History markers,
-and aggregate recorded-backup references without exposing storage paths or claiming
-that payload bytes are available. Diff path arrays are bounded with complete counts
-and reject snapshot IDs outside the selected project. Existing command routes and legacy `--json` remain.
-Quiet or unattended project removal requires `--yes`; `--quiet` alone no longer
-authorizes deletion of the local registration/history. Watchers support explicit
-`--db`, suppress guidance in quiet mode, and drain work before stopping on Ctrl-C
-with exit 130. Running `vaultsync` now opens a compact introductory UI with a text
-logo, useful links, starter commands, and help pointers. `vaultsync docs` provides
-the bundled practical handbook, exhaustive generated command reference, and an
-online entry point. Generated Bash, Zsh, and PowerShell command/option completion
-is available through `vaultsync completion`; the handbook covers tool PATH setup.
-`vaultsync docs --task` now provides focused setup, inspection, mirror, restore,
-automation, and migration examples. Shell completion suggests task topics and
-supported output formats. Quiet snapshot creation no longer prints core-service
-diagnostics to stdout. Mirror, verify, and recorded-folder restore now read an
-existing database without initializing it during a preview or check.
-See the [CLI handbook](CLI.md) and
-[CLI audit and migration notes](CLI_REWORK.md).
+### Recovery Horizon
 
-Current stable: **1.8.9**, published September 16, 2026. See the
-[1.9.0 release contract](RELEASE_1.9.0.md) for scope and qualification gates.
+Create a verified copy of a supported system disk, then use an independent
+UEFI recovery medium to restore it. The recovery wizard verifies the image,
+shows the selected destination, asks for separate overwrite confirmation,
+and reads the restored bytes back for verification.
+
+The beta program measured GPT/UEFI virtual disks with 512-byte logical sectors
+and Linux ext4 or Windows NTFS. The desktop app and file backups remain available
+on Windows, macOS Intel, macOS Apple Silicon and Linux. APFS system recovery
+remains in development on both Mac architectures. Separate macOS labs have
+booted restored virtual disks using platform tooling. Check the
+[support matrix](../release/disk-support-1.9.0.json) before planning a system
+restore.
+
+### Projects across multiple locations
+
+Add and order discovery folders in **Settings → General**. VaultSync keeps
+each registered project's source and history when you remove a folder from
+discovery. Use **Change source folder** to move an existing registration after
+you verify the new folder. If a registered device is unavailable or has been
+replaced, VaultSync blocks source operations until it can verify the source
+or you confirm the replacement. See [Project locations](PROJECT_LOCATIONS.md).
+
+### Backup integrity and everyday use
+
+Choose the backup format, ZIP compression and default protection independently
+in **Settings → Backups**. Portable ZIP AES protects file contents and opens in
+VaultSync or AES-compatible ZIP tools. VaultSync `.vse` encrypts file names and
+contents, and opens in VaultSync with the original password. See the
+[backup encryption guide](wiki/Encryption.md) for password setup and rotation.
+
+When verification is enabled, stored folders and ZIP backups are checked
+against the snapshot recorded for that backup. VaultSync reports missing
+reference hashes separately from changed or unreadable files. Failed parallel
+archive uploads retry in a single stream before
+publishing a backup. Snapshot exclusion rules with multiple wildcards can be
+matched without the reported scan timeout. Desktop pages load on first use and
+keep their state when you navigate away. The dashboard has
+simpler storage charts, and Back and Forward remember the pages you visited
+during this session. The tray uses less CPU when the main window is hidden.
+
+### Updating and recovery limits
+
+Final packages and the bootable medium are in qualification. The stable
+upgrade and rollback baseline is the published 1.8.11. The updater offers the
+full installer when an overlay would leave obsolete files, or when the installed
+version or package layout requires it. On Windows, setup removes the retired
+chart and font libraries. See the
+[release contract](RELEASE_1.9.0.md) and [changelog](../CHANGELOG.md).
+
+## [1.9.0-beta.3]
+
+- Linux AppImage updates install in a persistent location used by the app menu
+  and login startup.
+- The UI watchdog records stalls and recovery from a background thread.
+- Offline recovery retains the measured Linux ext4 and Windows NTFS profiles.
+
+## [1.9.0-beta.2]
+
+- Offline recovery adds the measured Windows GPT/UEFI NTFS 512-byte profile.
+- ZIP backups use private application staging and are verified against their
+  recorded snapshot.
+- The Guide keeps one card per step during refresh. Guided setup keeps Recovery
+  and Settings controls accessible.
+
+## [1.9.0-beta.1]
+
+- The first recovery beta measured offline capture and restore for a Linux
+  GPT/UEFI ext4 512-byte virtual disk.
+- **Disk Recovery** provides an entry point for inspecting recovery images.
+- The desktop app and file backups are available on all three supported desktop
+  platforms. See the [beta program](BETA_PROGRAM_1.9.0.md).
+
+## [1.8.11]
+
+VaultSync 1.8.11 is a stable maintenance release. It refreshes deferred hashes
+for files that changed, installs Linux AppImage updates in a persistent
+location, and includes the December .NET 10 security update.
+
+## [1.8.10]
+
+VaultSync 1.8.10 was published on 2026-11-15 from the 1.8.9 stable baseline. It focuses on safer everyday operations, more reliable exclusions and refreshed dependencies. Disk cloning and bootable recovery remain part of the separate 1.9 development cycle.
+
+### Safer everyday operations
+- CLI project removal now requires explicit `--yes` confirmation when running quietly or without interactive input. Removing a project registration does not delete its source files or stored backups.
+- On macOS, cleanup of a mounted SMB destination now targets the actual share mount rather than a nested project folder.
+
+### More reliable backup exclusions
+- Refresh `.vaultsyncignore` rules and preset mappings when their contents change, even if a tool preserves the original file timestamp.
+- Remove temporary rsync exclusion files when the external sync tool cannot start, avoiding leftover temporary files.
+
+### Updated foundations
+- Refresh the serviced .NET 10 runtime and related packages, alongside coordinated rendering, font and development-tool dependencies.
+- Preserve existing backup formats and 1.8.x workflows; this maintenance release does not introduce the experimental 1.9 disk-recovery features.
+
+### Community and support
+- Open the optional VaultSync Discord community from What's New or Settings > Advanced. GitHub Issues remains the place to track confirmed bugs, and no new account, notifications or telemetry are required.
 
 ## [1.8.9]
 

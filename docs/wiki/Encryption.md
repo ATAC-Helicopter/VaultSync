@@ -1,18 +1,22 @@
 # Backup encryption
 
-VaultSync can password-protect archive backups. When encryption is enabled, the backup stored on your destination is unreadable without its password.
+In **Settings → Backups**, choose the backup format, ZIP compression, and default protection independently.
 
-![Encryption, archive format, verification, and performance controls](../images/Settings_Encryption_Performance.png)
+| Setting | Options |
+| --- | --- |
+| **Backup format** | **Folder** copies files into a directory. **ZIP** bundles them into an archive. |
+| **ZIP compression** | **Automatic** uses the file type to balance size and speed. **Fast** favors speed. **None** stores files without compression. |
+| **Default protection** | **No encryption**, **VaultSync encrypted (.vse)**, or **Portable ZIP AES (.zip)**. Both encrypted options create an archive, including when the backup format is **Folder**. |
+
+**VaultSync encrypted** stores `data.vse` and encrypts file names and contents together. Restore it using VaultSync and the password. **Portable ZIP AES** stores `data.aes.zip` and encrypts the file contents with WinZip AES-256. File names and ZIP metadata remain visible. VaultSync and AES-compatible tools such as 7-Zip can extract the files with the password. An empty set of files cannot be backed up as a password-protected portable ZIP.
 
 ## Enable encryption
 
 ### Use one password for all projects
 
 1. Open **Settings**.
-2. Find **Backup encryption**.
-3. Set and save an encryption password.
-4. Enable global backup encryption.
-5. Save the settings.
+2. Under **Default protection**, choose **VaultSync encrypted (.vse)** or **Portable ZIP AES (.zip)**.
+3. Enter a long, unique password and select **Set password**.
 
 Projects using **Inherit global** will now create encrypted backups.
 
@@ -23,16 +27,16 @@ Projects using **Inherit global** will now create encrypted backups.
 3. Change its encryption policy to **Encrypted**.
 4. Use the project password action to set and save its password.
 
-A project set to **Plain** remains unencrypted even when global encryption is enabled.
+A project set to **Plain** remains unencrypted even when global encryption is enabled. A project set to **Encrypted** uses the configured archive protection format. If the global selection is **No encryption**, explicitly encrypted projects keep the last selected encrypted format, with `.vse` as the initial default.
 
 ## What happens during backup
 
 For an encrypted backup, VaultSync:
 
 1. collects the project files allowed by its preset
-2. creates a compressed archive on the local computer
+2. stages the archive in a local private workspace
 3. encrypts the archive locally
-4. uploads the encrypted `data.vse` file to the destination
+4. uploads the encrypted `data.vse` or `data.aes.zip` file to the destination
 5. removes the temporary local archive after the operation
 
 The destination does not receive a completed plaintext `data.zip` before encryption.
@@ -51,7 +55,7 @@ The current VaultSync encrypted archive format uses:
 
 Separate encryption and authentication keys are derived for each archive. The random salt and IV mean that two backups created with the same files and password still produce different encrypted data.
 
-Before restoring, VaultSync validates the encrypted format and verifies its HMAC. If the password is incorrect or the archive has changed, VaultSync stops without producing a completed decrypted archive.
+Before restoring a `.vse`, VaultSync validates the encrypted format and verifies its HMAC. Portable ZIP uses the WinZip AES password derivation and per-file authentication prescribed by that format. Choose `.vse` when you need to hide file names or want VaultSync's stronger password derivation. Use a long, unique password for either format. [WinZip AES specification](https://www.winzip.com/en/support/aes-encryption/)
 
 ## Where the password is stored
 
@@ -61,7 +65,7 @@ VaultSync stores a non-secret reference in its configuration. The password itsel
 - macOS: the current user's Keychain
 - Linux: Secret Service through `secret-tool`
 
-Passwords are not included in metadata sync. On another computer, set the password again before opening or restoring the encrypted backup.
+Passwords are not included in metadata sync. On another computer, enter the original password when prompted, or enroll it locally. Keep `.vaultsync_crypto.json` beside the archive when moving a backup for VaultSync to recognize its protected format. An AES-compatible ZIP utility can use `data.aes.zip` directly.
 
 If secure credential storage is unavailable, VaultSync can use session-only storage when that option is explicitly enabled. The password then remains available only until the app session ends.
 
@@ -77,9 +81,9 @@ Decrypted open-folder content remains available for the configured unlock timeou
 
 ## Change a password
 
-Changing the configured password affects future backups. Existing encrypted backups still require the password used when they were created.
+Changing the configured password affects future backups. Existing encrypted backups still require the password used when they were created. Leading and trailing spaces are part of the password. VaultSync also recognizes the trimmed form when an older `.vse` was written by a version that removed those spaces.
 
-Use the encrypted-backup key rotation action to re-encrypt existing backups with a new password. Keep the old password available until rotation finishes successfully.
+Use the encrypted-backup key rotation action to re-encrypt existing backups with a new password in their original protection format. Keep the old password available until rotation finishes successfully.
 
 ## Important password guidance
 

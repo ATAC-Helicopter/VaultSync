@@ -10,14 +10,14 @@ AppId={{A95C0681-2A65-4C8B-BFA9-VAULTSYNC123456}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={pf}\{#MyAppName}
+DefaultDirName={commonpf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 OutputBaseFilename=VaultSync-Setup-{#MyAppVersion}
 Compression=lzma
 SolidCompression=yes
 DisableDirPage=no
 DisableProgramGroupPage=yes
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesInstallIn64BitMode=x64os
 ; Use your app icon for the installer EXE and wizard
 SetupIconFile="{#AppIconPath}"
 
@@ -48,6 +48,13 @@ Root: HKCR; Subkey: ".vse"; ValueType: string; ValueName: ""; ValueData: "VaultS
 Root: HKCR; Subkey: "VaultSync.EncryptedBackup"; ValueType: string; ValueName: ""; ValueData: "VaultSync Encrypted Backup"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "VaultSync.EncryptedBackup\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKCR; Subkey: "VaultSync.EncryptedBackup\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+
+[InstallDelete]
+; Managed assemblies removed from the 1.9.0 application payload.
+Type: files; Name: "{app}\Avalonia.Fonts.Inter.dll"
+Type: files; Name: "{app}\LiveChartsCore.SkiaSharpView.Avalonia.dll"
+Type: files; Name: "{app}\LiveChartsCore.SkiaSharpView.dll"
+Type: files; Name: "{app}\LiveChartsCore.dll"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\tools"

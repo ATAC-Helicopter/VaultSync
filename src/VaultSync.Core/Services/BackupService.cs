@@ -22,14 +22,12 @@ namespace VaultSync.Core.Services;
 public sealed class BackupService(
     SqliteRepository repo,
     BackupEncryptionSecretService? backupEncryptionSecretService = null,
-    IAppConfigStore? configStore = null,
-    IVaultLogger? logger = null)
+    IAppConfigStore? configStore = null)
 {
     private readonly BackupCancellationRegistry _cancellationRegistry = new();
     private readonly SqliteRepository _repo = repo;
     private readonly BackupEncryptionSecretService _backupEncryptionSecretService = backupEncryptionSecretService ?? new BackupEncryptionSecretService();
     private readonly IAppConfigStore _configStore = configStore ?? StaticAppConfigStore.Instance;
-    private readonly IVaultLogger _logger = logger ?? RuntimeVaultLogger.Instance;
     private const string InProgressMarkerFileName = ".vaultsync_inprogress";
     private const string CompletedMarkerFileName = ".vaultsync_complete";
     private const string ArchiveResumeCheckpointFileName = ".vaultsync_resume.json";
@@ -84,6 +82,7 @@ public sealed class BackupService(
     private sealed class ArchiveBackupRequest
     {
         public required Project Project { get; init; }
+        public required string BackupRoot { get; init; }
         public required string DestinationDirectory { get; init; }
         public long TotalBytes { get; init; }
         public int TotalFiles { get; init; }
@@ -95,6 +94,7 @@ public sealed class BackupService(
         public required IAppConfigStore ConfigStore { get; init; }
         public string? EncryptionPassword { get; init; }
         public required BackupEncryptionConfig EncryptionConfig { get; init; }
+        public BackupArchiveCompression ArchiveCompression { get; init; }
         public CancellationToken CancellationToken { get; init; }
     }
 
@@ -202,6 +202,7 @@ public sealed class BackupService(
     {
         ".txt", ".md", ".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf",
         ".csv", ".tsv", ".log", ".sql",
+        ".unity", ".prefab", ".meta",
         ".cs", ".fs", ".vb", ".js", ".ts", ".jsx", ".tsx", ".py", ".java", ".kt", ".swift",
         ".cpp", ".cc", ".cxx", ".c", ".h", ".hpp", ".hh", ".rs", ".go", ".php", ".rb", ".sh",
         ".html", ".css", ".scss", ".less"
@@ -226,7 +227,7 @@ public sealed class BackupService(
         }
         catch (Exception ex)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to delete partial backup '{backupFolder}': {ex.Message}");
+            Console.WriteLine($"[BackupService] Failed to delete partial backup '{backupFolder}': {ex.Message}");
         }
     }
 
@@ -234,12 +235,12 @@ public sealed class BackupService(
     {
         try
         {
-            string markerPath = Path.Combine(backupFolder, fileName);
+            string markerPath = ResolveBackupWritePath(backupFolder, fileName);
             File.WriteAllText(markerPath, contents);
         }
         catch (Exception ex)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to write marker '{fileName}' in '{backupFolder}': {ex.Message}");
+            Console.WriteLine($"[BackupService] Failed to write marker '{fileName}' in '{backupFolder}': {ex.Message}");
         }
     }
 
@@ -247,18 +248,18 @@ public sealed class BackupService(
     {
         try
         {
-            string markerPath = Path.Combine(backupFolder, fileName);
+            string markerPath = ResolveBackupWritePath(backupFolder, fileName);
             if (File.Exists(markerPath))
                 File.Delete(markerPath);
         }
         catch (Exception ex)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to remove marker '{fileName}' in '{backupFolder}': {ex.Message}");
+            Console.WriteLine($"[BackupService] Failed to remove marker '{fileName}' in '{backupFolder}': {ex.Message}");
         }
     }
 
     private static string GetArchiveResumeCheckpointPath(string backupFolder)
-        => Path.Combine(backupFolder, ArchiveResumeCheckpointFileName);
+        => ResolveBackupWritePath(backupFolder, ArchiveResumeCheckpointFileName);
 
     private static void WriteArchiveResumeCheckpoint(string backupFolder, ArchiveResumeCheckpoint checkpoint)
     {
@@ -270,7 +271,7 @@ public sealed class BackupService(
         }
         catch (Exception ex)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to write archive resume checkpoint in '{backupFolder}': {ex.Message}");
+            Console.WriteLine($"[BackupService] Failed to write archive resume checkpoint in '{backupFolder}': {ex.Message}");
         }
     }
 
@@ -289,7 +290,7 @@ public sealed class BackupService(
         }
         catch (Exception ex)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to read archive resume checkpoint in '{backupFolder}': {ex.Message}");
+            Console.WriteLine($"[BackupService] Failed to read archive resume checkpoint in '{backupFolder}': {ex.Message}");
             return null;
         }
     }
@@ -306,7 +307,7 @@ public sealed class BackupService(
         }
         catch (Exception ex)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to remove archive resume checkpoint in '{backupFolder}': {ex.Message}");
+            Console.WriteLine($"[BackupService] Failed to remove archive resume checkpoint in '{backupFolder}': {ex.Message}");
         }
     }
 
@@ -445,10 +446,12 @@ public sealed class BackupService(
                string.Equals(
                    checkpoint.ArtifactFileName,
                    BackupArchiveCryptoService.EncryptedArchiveFileName,
+                   StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(checkpoint.ArtifactFileName, BackupArchiveCryptoService.PortableEncryptedArchiveFileName,
                    StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string? TryFindResumableArchiveBackupFolder(string candidateDestDir, string sourceFingerprint)
+    private static string? TryFindResumableArchiveBackupFolder(string candidateDestDir, string sourceFingerprint, string artifactFileName)
     {
         string? projectDir = Path.GetDirectoryName(candidateDestDir);
         if (string.IsNullOrWhiteSpace(projectDir) || !Directory.Exists(projectDir))
@@ -462,6 +465,7 @@ public sealed class BackupService(
             .Where(item => item.Checkpoint is not null
                            && string.Equals(item.Checkpoint.Mode, "archive", StringComparison.OrdinalIgnoreCase)
                            && string.Equals(item.Checkpoint.SourceFingerprint, sourceFingerprint, StringComparison.Ordinal)
+                           && string.Equals(item.Checkpoint.ArtifactFileName, artifactFileName, StringComparison.OrdinalIgnoreCase)
                            && IsResumableArchiveBackup(item.Dir))
             .OrderByDescending(item => item.Checkpoint!.LastUpdatedUtc)
             .Select(item => item.Dir)
@@ -558,6 +562,8 @@ public sealed class BackupService(
         if (string.IsNullOrWhiteSpace(backupRoot))
             throw new InvalidOperationException("Backup root is empty. Configure a backup location in Settings.");
 
+        BackupSafetyService.EnsureSafeBackupRoot(project, backupRoot);
+
         backupRoot = Path.GetFullPath(backupRoot);
         if (!Directory.Exists(backupRoot))
         {
@@ -567,7 +573,8 @@ public sealed class BackupService(
         }
 
         TimeSpan ttl = cacheTtl ?? TimeSpan.FromSeconds(30);
-        string cacheKey = $"{project.Id}|{backupRoot}|{project.Preset}|{useArchiveMode}";
+        if (project.Id > 0) _repo.VerifySource(project);
+        string cacheKey = $"{project.Id}|{project.RootPath}|{backupRoot}|{project.Preset}|{useArchiveMode}";
         if (TryGetCachedPreflight(cacheKey, ttl, out BackupPreflightResult? cached))
         {
             return cached with
@@ -651,7 +658,7 @@ public sealed class BackupService(
             return (cached.TotalFiles, cached.TotalBytes);
         }
 
-        (int totalFiles, long totalBytes) computed = ComputeBackupStats(project.RootPath, project.Preset, ct, _logger);
+        (int totalFiles, long totalBytes) computed = ComputeBackupStats(project.RootPath, project.Preset, ct);
         StatsCache[statsKey] = (DateTime.UtcNow, computed.totalFiles, computed.totalBytes);
         TrimStatsCache();
         return computed;
@@ -771,7 +778,7 @@ public sealed class BackupService(
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException)
             {
-                RuntimeLog.WriteWarning($"[BackupService] Skipping incomplete backup cleanup for '{backupDir}': {ex.Message}");
+                Console.WriteLine($"[BackupService] Skipping incomplete backup cleanup for '{backupDir}': {ex.Message}");
             }
         }
 
@@ -882,11 +889,15 @@ public sealed class BackupService(
             CancellationToken = ct
         });
 
+    public Task<BackupRunResult> RunBackupAsync(BackupRunRequest request) =>
+        ProductDiagnostics.TraceBetaAsync(DiagnosticOperation.Backup, () => RunBackupCoreAsync(request),
+            isCancelled: static result => result.Cancelled);
+
     [SuppressMessage(
         "Major Code Smell",
         "S3776:Cognitive Complexity of methods should not be too high",
         Justification = "This transaction coordinator intentionally keeps backup creation, cleanup, and metadata publication in one auditable failure boundary; its sub-operations are delegated to focused helpers.")]
-    public async Task<BackupRunResult> RunBackupAsync(BackupRunRequest request)
+    private async Task<BackupRunResult> RunBackupCoreAsync(BackupRunRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         Project project = request.Project;
@@ -919,6 +930,11 @@ public sealed class BackupService(
 
         if (string.IsNullOrWhiteSpace(backupRoot))
             throw new InvalidOperationException("Backup root is empty. Configure a backup location in Settings.");
+
+        BackupSafetyService.EnsureSafeBackupRoot(project, backupRoot);
+
+        if (!string.IsNullOrWhiteSpace(preferredFinalBackupRoot))
+            BackupSafetyService.EnsureSafeBackupRoot(project, preferredFinalBackupRoot);
 
         AppConfig configSnapshot = _configStore.Load();
         BackupEncryptionConfig encryptionConfig = configSnapshot.Backups.Encryption ?? new BackupEncryptionConfig();
@@ -965,26 +981,23 @@ public sealed class BackupService(
 
         // Normalise backup root and ensure it exists (e.g. mounted NAS/share).
         backupRoot = Path.GetFullPath(backupRoot);
-        if (ShouldRejectUnbackedManagedMount(
-                OperatingSystem.IsMacOS(),
-                IsMacManagedMountPath(backupRoot),
-                IsNetworkMountPath(backupRoot)))
-        {
-            throw new InvalidOperationException(
-                $"Backup root '{backupRoot}' is a VaultSync-managed network mount point, but its share is not mounted. " +
-                "The backup was stopped to avoid writing remote backup data onto the local system drive.");
-        }
-        if (!Directory.Exists(backupRoot))
-        {
-            throw new InvalidOperationException(
-                $"Backup root '{backupRoot}' does not exist or is not accessible. " +
-                "Make sure the path exists and any network share is mounted.");
-        }
+        EnsureBackupDestinationAvailable(backupRoot);
 
         // Project-specific backup root: <backupRoot>/project-slug/
+        using var sourceLease = _repo.AcquireSource(project);
+        if (_repo.RequiresRehash(project.Id))
+        {
+            reuseSnapshotId = null;
+            skipIfNoChanges = false;
+            useIncrementalBackups = false;
+        }
         string projectSlug = Slugify(project.Name);
-        string projectBackupRoot = Path.Combine(backupRoot, projectSlug);
+        if (_repo.GetAllProjects().Any(p => p.Id != project.Id &&
+            string.Equals(Slugify(p.Name), projectSlug, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Ambiguous backup folder ownership.");
+        string projectBackupRoot = ResolveBackupWritePath(backupRoot, projectSlug);
         Directory.CreateDirectory(projectBackupRoot);
+        EnsureFolderOwner(project, projectBackupRoot);
 
         // Optional low-disk protection: check free space on the backup target volume
         if (minimumFreeSpacePercent is > 0)
@@ -1008,21 +1021,17 @@ public sealed class BackupService(
 
         // Timestamped folder name: 2025-11-16_15-47-30
         DateTime timestamp = DateTime.UtcNow;
-        string folderName = timestamp.ToString("yyyy-MM-dd_HH-mm-ss");
-        string backupFolder = GetAvailableBackupFolder(projectBackupRoot, folderName);
-        Directory.CreateDirectory(backupFolder);
-        WriteMarkerFile(backupFolder, InProgressMarkerFileName, $"started:{DateTime.UtcNow:O}");
-        string backupRootUsed = backupRoot;
-        string backupFolderUsed = backupFolder;
-
         long totalBytes = 0;
 
+        using var pending = new PendingBackupSnapshot(_repo, project);
         int snapshotId;
         int totalFilesForProgress = 0;
         List<FileEntry>? filesForProgress = null;
         if (reuseSnapshotId.HasValue)
         {
             snapshotId = reuseSnapshotId.Value;
+            if (_repo.GetSnapshotById(snapshotId)?.ProjectId != project.Id)
+                throw new InvalidOperationException("Snapshot belongs to another project or is missing.");
             progressCallback?.Invoke(0, "Reusing existing snapshot...", string.Empty);
         }
         else
@@ -1036,7 +1045,7 @@ public sealed class BackupService(
                 new SnapshotCreationOptions
                 {
                     HashNow = false,
-                    MaxSnapshotsToKeep = maxSnapshotsToKeep,
+                    MaxSnapshotsToKeep = null,
                     ProgressCallback = (percent, currentFile, etaText) =>
                         progressCallback?.Invoke(percent, currentFile, etaText),
                     UseScanCache = useScanCache,
@@ -1044,19 +1053,45 @@ public sealed class BackupService(
                 },
                 linkedToken);
 
+            pending.Id = snapshotId;
             SnapshotOutcome? outcome = snapshotService.LastCreatedOutcome;
             if (skipIfNoChanges &&
                 !reuseSnapshotId.HasValue &&
                 outcome is { Added: 0, Modified: 0, Deleted: 0 } &&
-                HasUsableBackupForDestination(project.Id, backupRoot))
+                HasUsableBackupForDestination(project.Id, backupRoot, encryptionRequested, encryptionConfig.Format))
             {
-                // No file changes: remove the empty backup folder and snapshot, then skip.
-                DeletePartialBackup(backupFolderUsed);
-                _repo.DeleteSnapshotsById(project.Name, [snapshotId]);
+                // No output folder exists yet. Discard only the snapshot created for this run.
+                pending.Discard();
                 progressCallback?.Invoke(100, string.Empty, "No changes detected; backup skipped.");
                 return new BackupRunResult(0, true, false);
             }
         }
+
+        // Establish missing expected hashes from the source before copying.
+        // A post-copy read of the live source may observe a different generation.
+        // Preserve valid fast-path references and never rewrite a committed snapshot.
+        try
+        {
+            var referenceService = new SnapshotService(_repo, new HashService());
+            await referenceService.HashMissingFilesAsync(project, snapshotId, linkedToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linkedToken.IsCancellationRequested)
+        {
+            return new BackupRunResult(0, false, true);
+        }
+
+        if (linkedToken.IsCancellationRequested)
+            return new BackupRunResult(0, false, true);
+
+        // The destination can disappear while the snapshot is being prepared.
+        EnsureBackupDestinationAvailable(backupRoot);
+        string folderName = timestamp.ToString("yyyy-MM-dd_HH-mm-ss");
+        string backupFolder = GetAvailableBackupFolder(projectBackupRoot, folderName);
+        backupFolder = ResolveBackupWritePath(backupRoot, Path.GetRelativePath(backupRoot, backupFolder));
+        Directory.CreateDirectory(backupFolder);
+        WriteMarkerFile(backupFolder, InProgressMarkerFileName, $"started:{DateTime.UtcNow:O}");
+        string backupRootUsed = backupRoot;
+        string backupFolderUsed = backupFolder;
 
         Snapshot? snapshot = _repo.GetSnapshotById(snapshotId);
         if (snapshot is not null)
@@ -1119,6 +1154,8 @@ public sealed class BackupService(
         try
         {
             linkedToken.ThrowIfCancellationRequested();
+            BackupSafetyService.EnsureSafeBackupRoot(project, backupRoot);
+            backupFolder = ResolveBackupWritePath(backupRoot, Path.GetRelativePath(backupRoot, backupFolder));
 
             if (useArchiveMode)
             {
@@ -1128,6 +1165,7 @@ public sealed class BackupService(
                 ArchiveBackupResult archiveResult = await RunArchiveBackupAsync(new ArchiveBackupRequest
                 {
                     Project = project,
+                    BackupRoot = backupRoot,
                     DestinationDirectory = backupFolder,
                     TotalBytes = totalBytes,
                     TotalFiles = totalFilesForProgress,
@@ -1139,6 +1177,7 @@ public sealed class BackupService(
                     ConfigStore = _configStore,
                     EncryptionPassword = encryptionPassword,
                     EncryptionConfig = encryptionConfig,
+                    ArchiveCompression = configSnapshot.Backups.ArchiveCompression,
                     CancellationToken = linkedToken
                 });
                 backupFolderUsed = archiveResult.BackupFolder;
@@ -1164,7 +1203,6 @@ public sealed class BackupService(
                         configSnapshot.Backups.EnableBandwidthLimit,
                         configSnapshot.Backups.MaxBandwidthMbps),
                     PreferRunnerProgressOnly = preferRunnerProgressOnly,
-                    Logger = _logger,
                     CancellationToken = linkedToken
                 });
             }
@@ -1184,21 +1222,23 @@ public sealed class BackupService(
 
             if (useArchiveMode)
             {
-                RuntimeLog.WriteWarning($"[BackupService] Archive backup failed for '{project.Name}': {ex}");
+                Console.WriteLine($"[BackupService] Archive backup failed for '{project.Name}': {ex}");
                 throw;
             }
 
             // If the native tool is not available or fails unexpectedly, fall back
             // to the managed File.Copy-based implementation so the backup still
             // succeeds (albeit more slowly).
-            _logger.Warning($"[BackupService] Backup phase failed for '{project.Name}', falling back to managed copy. Exception: {ex}");
+            Console.WriteLine($"[BackupService] Backup phase failed for '{project.Name}', falling back to managed copy. Exception: {ex}");
 
+            BackupSafetyService.EnsureSafeBackupRoot(project, backupRoot);
+            backupFolder = ResolveBackupWritePath(backupRoot, Path.GetRelativePath(backupRoot, backupFolder));
             totalBytes = await Task.Run(() =>
             {
                 long bytes = 0;
                 try
                 {
-                    CopyDirectoryRecursive(project.RootPath, backupFolder, project.Preset, filesForBackup, ref bytes, progressCallback, linkedToken, _logger);
+                    CopyDirectoryRecursive(project.RootPath, backupFolder, project.Preset, filesForBackup, ref bytes, progressCallback, linkedToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -1220,12 +1260,15 @@ public sealed class BackupService(
             {
                 if (Directory.Exists(preferredFinalBackupRoot))
                 {
-                    string destProjectRoot = Path.Combine(preferredFinalBackupRoot, projectSlug);
+                    BackupSafetyService.EnsureSafeBackupRoot(project, preferredFinalBackupRoot);
+                    string destProjectRoot = ResolveBackupWritePath(preferredFinalBackupRoot, projectSlug);
                     Directory.CreateDirectory(destProjectRoot);
+                    EnsureFolderOwner(project, destProjectRoot);
 
-                    string destFolder = Path.Combine(destProjectRoot, Path.GetFileName(backupFolder));
+                    string destFolder = ResolveBackupWritePath(
+                        preferredFinalBackupRoot, Path.Combine(projectSlug, Path.GetFileName(backupFolder)));
                     if (Directory.Exists(destFolder))
-                        Directory.Delete(destFolder, recursive: true);
+                        throw new IOException("Backup destination already exists.");
 
                     Directory.Move(backupFolder, destFolder);
                     backupRootUsed = preferredFinalBackupRoot;
@@ -1250,7 +1293,7 @@ public sealed class BackupService(
             }
             catch (Exception ex)
             {
-                RuntimeLog.WriteWarning($"[BackupService] Failed to move backup from temp to preferred root: {ex.Message}");
+                Console.WriteLine($"[BackupService] Failed to move backup from temp to preferred root: {ex.Message}");
             }
         }
 
@@ -1265,7 +1308,8 @@ public sealed class BackupService(
 
         try
         {
-            EnsureBackupDataReadyForCommit(backupFolderUsed, useArchiveMode, backupIsEncrypted);
+            _repo.VerifySource(project);
+            EnsureBackupDataReadyForCommit(backupFolderUsed, useArchiveMode, backupIsEncrypted, encryptionConfig.Format);
         }
         catch
         {
@@ -1321,7 +1365,7 @@ public sealed class BackupService(
             }
             catch (Exception ex)
             {
-                RuntimeLog.WriteWarning($"[BackupService] Retention step failed for project '{project.Name}': {ex}");
+                Console.WriteLine($"[BackupService] Retention step failed for project '{project.Name}': {ex}");
             }
         }
 
@@ -1335,6 +1379,11 @@ public sealed class BackupService(
             RuntimeLog.WriteVerbose($"[BackupService] Skipping completion marker on network destination '{backupFolderUsed}'.");
         }
 
+        if (pending.Id is not null)
+        {
+            pending.Id = null;
+            new SnapshotService(_repo, new HashService()).ApplySnapshotRetentionIfNeeded(project, maxSnapshotsToKeep);
+        }
         string completedMessage;
         if (backupIsEncrypted)
             completedMessage = "Backup completed (encrypted).";
@@ -1350,10 +1399,27 @@ public sealed class BackupService(
         return new BackupRunResult(backupId, false, false);
     }
 
+    private sealed class PendingBackupSnapshot(SqliteRepository repo, Project project) : IDisposable
+    {
+        public int? Id { get; set; }
+        public void Discard()
+        {
+            if (Id is not int id) return;
+            repo.DiscardUncommittedSnapshot(project.Id, id);
+            Id = null;
+        }
+        public void Dispose()
+        {
+            try { Discard(); }
+            catch (Exception ex) { RuntimeLog.WriteVerbose($"Failed to discard pending snapshot: {ex.Message}"); }
+        }
+    }
+
     private static void EnsureBackupDataReadyForCommit(
         string backupFolder,
         bool useArchiveMode,
-        bool isEncrypted)
+        bool isEncrypted,
+        BackupProtectionFormat format)
     {
         if (!Directory.Exists(backupFolder))
         {
@@ -1365,7 +1431,7 @@ public sealed class BackupService(
             return;
 
         string artifactName = isEncrypted
-            ? BackupArchiveCryptoService.EncryptedArchiveFileName
+            ? BackupArchiveCryptoService.GetEncryptedArchiveFileName(format)
             : BackupArchiveCryptoService.PlainArchiveFileName;
         string artifactPath = Path.Combine(backupFolder, artifactName);
         if (!File.Exists(artifactPath) || new FileInfo(artifactPath).Length <= 0)
@@ -1434,7 +1500,7 @@ public sealed class BackupService(
             ? Math.Min(32, Math.Max(4, Environment.ProcessorCount))
             : Math.Min(128, Math.Max(8, Environment.ProcessorCount * 2));
         RuntimeLog.WriteVerbose($"[BackupService] Starting robocopy backup (threads={threads}, bw={(request.MaxBandwidthMbps is > 0 ? $"{request.MaxBandwidthMbps}Mbps" : "unlimited")}).");
-        var runner = new RobocopyRunner(isNetworkDestination, request.Logger);
+        var runner = new RobocopyRunner(isNetworkDestination);
         int exitCode = await runner.SyncAsync(
             request.Project,
             destDir,
@@ -1463,8 +1529,7 @@ public sealed class BackupService(
         if (OperatingSystem.IsWindows())
             RuntimeLog.WriteVerbose($"[BackupService] Using rsync on Windows ({source}).");
 
-        var runner = new RsyncRunner(useWholeFile: !useRsyncDelta, rsyncPath: bundledRsync ?? RsyncExecutableName,
-            logger: request.Logger);
+        var runner = new RsyncRunner(useWholeFile: !useRsyncDelta, rsyncPath: bundledRsync ?? RsyncExecutableName);
         int exitCode = await runner.SyncAsync(
             request.Project,
             destDir,
@@ -1613,7 +1678,7 @@ public sealed class BackupService(
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    RuntimeLog.WriteWarning($"[BackupService] Progress scan skipped '{targetPath}': {ex.Message}");
+                    Console.WriteLine($"[BackupService] Progress scan skipped '{targetPath}': {ex.Message}");
                     scanned++;
                     continue;
                 }
@@ -1749,6 +1814,7 @@ public sealed class BackupService(
     private static async Task<ArchiveBackupResult> RunArchiveBackupAsync(ArchiveBackupRequest request)
     {
         Project project = request.Project;
+        string backupRoot = request.BackupRoot;
         string destDir = request.DestinationDirectory;
         long totalBytes = request.TotalBytes;
         int totalFiles = request.TotalFiles;
@@ -1776,8 +1842,9 @@ public sealed class BackupService(
         string[] allFiles = filesForBackup?.ToArray() ?? BuildFilteredFileList(sourceDir, filter, ct);
         int archiveTotalFiles = totalFiles > 0 ? totalFiles : allFiles.Length;
         bool encryptBeforeUpload = !string.IsNullOrWhiteSpace(encryptionPassword);
+        bool portableZip = encryptBeforeUpload && encryptionConfig.Format == BackupProtectionFormat.PortableZipAes;
         string artifactFileName = encryptBeforeUpload
-            ? BackupArchiveCryptoService.EncryptedArchiveFileName
+            ? BackupArchiveCryptoService.GetEncryptedArchiveFileName(encryptionConfig.Format)
             : BackupArchiveCryptoService.PlainArchiveFileName;
 
         string workingDestDir = destDir;
@@ -1793,7 +1860,7 @@ public sealed class BackupService(
                 LastUpdatedUtc: DateTime.UtcNow,
                 ArtifactFileName: artifactFileName);
 
-            string? resumableDir = TryFindResumableArchiveBackupFolder(destDir, fingerprint);
+            string? resumableDir = TryFindResumableArchiveBackupFolder(destDir, fingerprint, artifactFileName);
             if (!string.IsNullOrWhiteSpace(resumableDir) &&
                 !string.Equals(resumableDir, destDir, StringComparison.OrdinalIgnoreCase))
             {
@@ -1819,15 +1886,23 @@ public sealed class BackupService(
         }
 
         // 3. Prepare destination and local temp folder.
+        BackupSafetyService.EnsureSafeBackupRoot(project, backupRoot);
+        workingDestDir = ResolveBackupWritePath(backupRoot, Path.GetRelativePath(backupRoot, workingDestDir));
         Directory.CreateDirectory(workingDestDir);
-        string finalArchivePath = Path.Combine(workingDestDir, artifactFileName);
+        string finalArchivePath = ResolveBackupWritePath(
+            backupRoot, Path.GetRelativePath(backupRoot, Path.Combine(workingDestDir, artifactFileName)));
 
-        string localTempRoot = Path.Combine(Path.GetTempPath(), "vaultsync_archive_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(localTempRoot);
-        string localArchive = Path.Combine(localTempRoot, BackupArchiveCryptoService.PlainArchiveFileName);
-
+        string? localTempRoot = null;
         try
         {
+            string appDataRoot = Path.GetDirectoryName(Path.GetFullPath(configStore.GetDefaultDbPath()))!;
+            string stagingPath = Path.Combine(".vaultsync", "archive-staging", Guid.NewGuid().ToString("N"));
+            if (!BackupSafetyService.TryResolvePathForWriteUnderRoot(appDataRoot, stagingPath, out var stagingRoot))
+                throw new IOException("A safe local archive staging directory is unavailable.");
+            localTempRoot = stagingRoot;
+            PrivateDataPermissions.EnsureDirectory(localTempRoot);
+            string localArchive = Path.Combine(localTempRoot, BackupArchiveCryptoService.PlainArchiveFileName);
+
             // 4. If nothing to back up, create a valid empty ZIP and copy it.
             if (allFiles.Length == 0)
             {
@@ -1870,7 +1945,9 @@ public sealed class BackupService(
                     ct.ThrowIfCancellationRequested();
 
                     string relative = Path.GetRelativePath(sourceDir, filePath);
-                    CompressionLevel compressionLevel = ResolveArchiveCompressionLevel(filePath);
+                    CompressionLevel compressionLevel = portableZip
+                        ? CompressionLevel.NoCompression
+                        : ResolveArchiveCompressionLevel(filePath, request.ArchiveCompression);
                     ZipArchiveEntry entry = zip.CreateEntry(relative, compressionLevel);
 
                     try
@@ -2008,7 +2085,8 @@ public sealed class BackupService(
                         localTempRoot,
                         encryptionPassword!,
                         encryptionConfig,
-                        ct);
+                        ct,
+                        request.ArchiveCompression);
                 localArchive = encryptionResult.EncryptedArchivePath;
                 descriptor = encryptionResult.Descriptor;
             }
@@ -2075,6 +2153,9 @@ public sealed class BackupService(
 
                 try
                 {
+                    BackupSafetyService.EnsureSafeBackupRoot(project, backupRoot);
+                    finalArchivePath = ResolveBackupWritePath(
+                        backupRoot, Path.GetRelativePath(backupRoot, finalArchivePath));
                     using (var src = new FileStream(
                                localArchive,
                                FileMode.Open,
@@ -2246,6 +2327,11 @@ public sealed class BackupService(
                 }
             }
 
+            BackupSafetyService.EnsureSafeBackupRoot(project, backupRoot);
+            workingDestDir = ResolveBackupWritePath(
+                backupRoot, Path.GetRelativePath(backupRoot, workingDestDir));
+            finalArchivePath = ResolveBackupWritePath(
+                backupRoot, Path.GetRelativePath(backupRoot, finalArchivePath));
             await EnsureDestinationWriteReadyAsync(workingDestDir, ct);
 
             if (preferParallelUpload && zipSize >= bufferSize * 8L)
@@ -2268,9 +2354,9 @@ public sealed class BackupService(
                         CancellationToken = ct
                     });
                 }
-                catch (TimeoutException ex)
+                catch (Exception ex) when (!ct.IsCancellationRequested && ex is (TimeoutException or IOException))
                 {
-                    RuntimeLog.WriteWarning($"[BackupService] Parallel archive upload stalled: {ex.Message}. Falling back to single stream.");
+                    Console.WriteLine($"[BackupService] Parallel archive upload failed: {ex.Message}. Falling back to single stream.");
                     await UploadSingleWithResumeAsync(2);
                 }
             }
@@ -2283,7 +2369,8 @@ public sealed class BackupService(
             if (encryptBeforeUpload)
             {
                 string localMetadataPath = Path.Combine(localTempRoot, BackupArchiveCryptoService.MetadataFileName);
-                string destinationMetadataPath = Path.Combine(workingDestDir, BackupArchiveCryptoService.MetadataFileName);
+                string destinationMetadataPath = ResolveBackupWritePath(
+                    backupRoot, Path.GetRelativePath(backupRoot, Path.Combine(workingDestDir, BackupArchiveCryptoService.MetadataFileName)));
                 File.Copy(localMetadataPath, destinationMetadataPath, overwrite: true);
             }
             RemoveArchiveResumeCheckpoint(workingDestDir);
@@ -2358,8 +2445,14 @@ public sealed class BackupService(
         }
     }
 
-    private static CompressionLevel ResolveArchiveCompressionLevel(string filePath)
+    internal static CompressionLevel ResolveArchiveCompressionLevel(string filePath) =>
+        ResolveArchiveCompressionLevel(filePath, BackupArchiveCompression.Automatic);
+
+    internal static CompressionLevel ResolveArchiveCompressionLevel(string filePath, BackupArchiveCompression compression)
     {
+        if (compression == BackupArchiveCompression.None)
+            return CompressionLevel.NoCompression;
+
         string ext = Path.GetExtension(filePath);
         if (string.IsNullOrWhiteSpace(ext))
             return CompressionLevel.Fastest;
@@ -2367,7 +2460,7 @@ public sealed class BackupService(
         if (ArchiveNoCompressionExtensions.Contains(ext))
             return CompressionLevel.NoCompression;
 
-        if (ArchiveOptimalCompressionExtensions.Contains(ext))
+        if (compression == BackupArchiveCompression.Automatic && ArchiveOptimalCompressionExtensions.Contains(ext))
             return CompressionLevel.Optimal;
 
         return CompressionLevel.Fastest;
@@ -2757,7 +2850,7 @@ public sealed class BackupService(
 
     private static async Task EnsureDestinationWriteReadyAsync(string destDir, CancellationToken ct)
     {
-        string probePath = Path.Combine(destDir, ".vaultsync_upload_probe");
+        string probePath = ResolveBackupWritePath(destDir, ".vaultsync_upload_probe");
         var timeout = TimeSpan.FromSeconds(15);
 
         var task = Task.Run(() =>
@@ -2786,14 +2879,13 @@ public sealed class BackupService(
         await task;
     }
 
-    private static (int totalFiles, long totalBytes) ComputeBackupStats(string sourceDir, string preset,
-        CancellationToken ct, IVaultLogger logger)
+    private static (int totalFiles, long totalBytes) ComputeBackupStats(string sourceDir, string preset, CancellationToken ct)
     {
         var dirInfo = new DirectoryInfo(sourceDir);
         if (!dirInfo.Exists)
             throw new DirectoryNotFoundException($"Source directory does not exist: {sourceDir}");
 
-        var filter = FilterService.FromPresetAndLocal(sourceDir, preset, logger: logger);
+        var filter = FilterService.FromPresetAndLocal(sourceDir, preset);
         long totalBytes = 0;
         int totalFiles = 0;
 
@@ -2812,13 +2904,13 @@ public sealed class BackupService(
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    RuntimeLog.WriteWarning($"[BackupService] Skipping file while computing size '{filePath}': {ex.Message}");
+                    Console.WriteLine($"[BackupService] Skipping file while computing size '{filePath}': {ex.Message}");
                 }
             }
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to enumerate files for size computation in '{sourceDir}': {ex.Message}");
+            Console.WriteLine($"[BackupService] Failed to enumerate files for size computation in '{sourceDir}': {ex.Message}");
             throw;
         }
 
@@ -2893,15 +2985,14 @@ public sealed class BackupService(
         IReadOnlyList<string>? filesForBackup,
         ref long totalBytes,
         Action<double, string, string>? progressCallback,
-        CancellationToken ct,
-        IVaultLogger logger)
+        CancellationToken ct)
     {
         var srcInfo = new DirectoryInfo(sourceDir);
         if (!srcInfo.Exists)
             throw new DirectoryNotFoundException($"Source directory does not exist: {sourceDir}");
 
         // Build a path filter based on the project's preset plus any local .vaultsyncignore-style rules.
-        var filter = FilterService.FromPresetAndLocal(sourceDir, preset, logger: logger);
+        var filter = FilterService.FromPresetAndLocal(sourceDir, preset);
 
         // Get all files up front so we can compute a simple percent and ETA, applying
         // the same vaultsyncignore-style filtering used by SnapshotService.
@@ -2919,7 +3010,7 @@ public sealed class BackupService(
 
             var fileInfo = new FileInfo(filePath);
             string relative = Path.GetRelativePath(sourceDir, filePath);
-            if (!BackupSafetyService.TryCombinePathUnderRoot(destDir, relative, out string targetPath))
+            if (!BackupSafetyService.TryResolvePathForWriteUnderRoot(destDir, relative, out string targetPath))
                 throw new InvalidDataException($"Snapshot path '{relative}' escapes the backup destination.");
             string? targetDir = Path.GetDirectoryName(targetPath);
             if (!string.IsNullOrEmpty(targetDir))
@@ -2992,6 +3083,59 @@ public sealed class BackupService(
         }
     }
 
+    private static void EnsureBackupDestinationAvailable(string backupRoot)
+    {
+        if (ShouldRejectUnbackedManagedMount(
+                OperatingSystem.IsMacOS(),
+                IsMacManagedMountPath(backupRoot),
+                IsNetworkMountPath(backupRoot)))
+        {
+            throw new InvalidOperationException(
+                $"Backup root '{backupRoot}' is a VaultSync-managed network mount point, but its share is not mounted. " +
+                "The backup was stopped to avoid writing remote backup data onto the local system drive.");
+        }
+        if (!Directory.Exists(backupRoot))
+        {
+            throw new InvalidOperationException(
+                $"Backup root '{backupRoot}' does not exist or is not accessible. " +
+                "Make sure the path exists and any network share is mounted.");
+        }
+    }
+
+    private static string ResolveBackupWritePath(string root, string relativePath)
+    {
+        if (!BackupSafetyService.TryResolvePathForWriteUnderRoot(root, relativePath, out string path))
+            throw new InvalidDataException($"Snapshot path '{relativePath}' escapes the backup destination.");
+        return path;
+    }
+
+    internal void EnsureFolderOwner(Project project, string folder)
+    {
+        string owner = _repo.GetProjectById(project.Id)?.ExternalId ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(owner)) throw new InvalidOperationException("Missing project identity.");
+        string marker = ResolveBackupWritePath(folder, ".vaultsync-owner");
+        if (!File.Exists(marker))
+        {
+            // Existing storage needs a matching entry in this installation's
+            // backup history. Never claim an unknown nonempty folder by slug.
+            if (Directory.EnumerateFileSystemEntries(folder).Any() &&
+                !_repo.GetBackupsForProject(project.Id).Any(b =>
+                    !string.IsNullOrWhiteSpace(b.DestinationPath) &&
+                    Path.IsPathFullyQualified(b.DestinationPath) &&
+                    string.Equals(Path.GetDirectoryName(Path.GetFullPath(b.Path, b.DestinationPath)),
+                        Path.GetFullPath(folder), StringComparison.Ordinal)))
+                throw new InvalidOperationException("Cannot verify ownership of existing backup storage.");
+            try
+            {
+                using var output = new StreamWriter(new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None));
+                output.Write(owner);
+            }
+            catch (IOException) when (File.Exists(marker)) { }
+        }
+        if (new FileInfo(marker).Length > 4096 || File.ReadAllText(marker) != owner)
+            throw new InvalidOperationException("Backup folder belongs to a different project.");
+    }
+
     private static string Slugify(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -3001,7 +3145,7 @@ public sealed class BackupService(
         char[] cleanedChars = [.. name
             .Trim()
             .ToLowerInvariant()
-            .Select(ch => invalid.Contains(ch) ? '-' : ch)];
+            .Select(ch => invalid.Contains(ch) || ch is '/' or '\\' ? '-' : ch)];
 
         string cleaned = new string(cleanedChars);
 
@@ -3009,7 +3153,8 @@ public sealed class BackupService(
         while (cleaned.Contains("--", StringComparison.Ordinal))
             cleaned = cleaned.Replace("--", "-", StringComparison.Ordinal);
 
-        return cleaned.Trim('-');
+        cleaned = cleaned.Trim('-', '.', ' ');
+        return string.IsNullOrWhiteSpace(cleaned) ? "project" : cleaned;
     }
 
     public static string GetProjectBackupFolderName(string name) => Slugify(name);
@@ -3030,7 +3175,8 @@ public sealed class BackupService(
         return Path.Combine(projectBackupRoot, $"{folderName}-{Guid.NewGuid():N}");
     }
 
-    private bool HasUsableBackupForDestination(int projectId, string backupRoot)
+    private bool HasUsableBackupForDestination(int projectId, string backupRoot, bool encryptionRequested,
+        BackupProtectionFormat protectionFormat)
     {
         List<Backup> backups;
         try
@@ -3043,7 +3189,7 @@ public sealed class BackupService(
             return false;
         }
 
-        foreach (Backup backup in backups)
+        foreach (Backup backup in backups.OrderByDescending(backup => backup.CreatedUtc).ThenByDescending(backup => backup.Id))
         {
             string root = string.IsNullOrWhiteSpace(backup.DestinationPath)
                 ? backupRoot
@@ -3054,8 +3200,15 @@ public sealed class BackupService(
             string backupPath = Path.IsPathRooted(backup.Path)
                 ? backup.Path
                 : Path.Combine(root, backup.Path);
-            if (DirectoryHasBackupContent(backupPath))
-                return true;
+            if (!DirectoryHasBackupContent(backupPath))
+                continue;
+
+            string? encryptedArchive = BackupArchiveCryptoService.FindEncryptedArchive(backupPath);
+            if (encryptionRequested)
+                return File.Exists(encryptedArchive) && string.Equals(Path.GetFileName(encryptedArchive),
+                    BackupArchiveCryptoService.GetEncryptedArchiveFileName(protectionFormat), StringComparison.Ordinal);
+
+            return !backup.IsEncrypted && encryptedArchive is null;
         }
 
         return false;
@@ -3118,7 +3271,7 @@ public sealed class BackupService(
         }
         catch (Exception ex)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to load backups for retention (projectId={projectId}): {ex}");
+            Console.WriteLine($"[BackupService] Failed to load backups for retention (projectId={projectId}): {ex}");
             return;
         }
 
@@ -3148,8 +3301,7 @@ public sealed class BackupService(
             return;
         }
 
-        Project? project = _repo.GetAllProjects().FirstOrDefault(p => p.Id == projectId);
-        string? projectName = project?.Name;
+
         Dictionary<int, int> snapshotRefs = backups
             .Select(static backup => backup.SnapshotId)
             .GroupBy(static snapshotId => snapshotId)
@@ -3180,7 +3332,7 @@ public sealed class BackupService(
             .Select(static decision => decision.BackupId)
             .ToHashSet();
         ExecuteRetentionPlan(
-            projectName,
+            projectId,
             backupRoot,
             candidates,
             plannedCandidateIds,
@@ -3189,7 +3341,7 @@ public sealed class BackupService(
     }
 
     private void ExecuteRetentionPlan(
-        string? projectName,
+        int projectId,
         string backupRoot,
         IReadOnlyList<Backup> candidates,
         HashSet<int> plannedCandidateIds,
@@ -3212,7 +3364,7 @@ public sealed class BackupService(
 
             BackupRetentionDeleted?.Invoke(backup);
             _repo.DeleteBackupById(backup.Id);
-            UpdateSnapshotReferences(projectName, backup.SnapshotId, snapshotRefs);
+            UpdateSnapshotReferences(projectId, backup.SnapshotId, snapshotRefs);
             deleted++;
         }
     }
@@ -3281,21 +3433,20 @@ public sealed class BackupService(
         }
         catch (Exception ex)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to delete old backup (backupId={backup.Id}): {ex}");
+            Console.WriteLine($"[BackupService] Failed to delete old backup (backupId={backup.Id}): {ex}");
             return false;
         }
     }
 
     private void UpdateSnapshotReferences(
-        string? projectName,
+        int projectId,
         int snapshotId,
         Dictionary<int, int> snapshotRefs)
     {
-        if (projectName != null &&
-            snapshotRefs.TryGetValue(snapshotId, out int remaining) &&
+        if (snapshotRefs.TryGetValue(snapshotId, out int remaining) &&
             remaining <= 1)
         {
-            _repo.DeleteSnapshotsById(projectName, [snapshotId]);
+            _repo.DeleteSnapshotsById(projectId, [snapshotId]);
             snapshotRefs.Remove(snapshotId);
         }
         else if (snapshotRefs.TryGetValue(snapshotId, out int count) && count > 1)
@@ -3475,7 +3626,7 @@ public sealed class BackupService(
         }
         catch (Exception firstEx)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Retention recursive delete failed for '{fullPath}' (backupId={backupId}), attempting fallback delete: {firstEx.Message}");
+            Console.WriteLine($"[BackupService] Retention recursive delete failed for '{fullPath}' (backupId={backupId}), attempting fallback delete: {firstEx.Message}");
             try
             {
                 FallbackDeleteDirectory(fullPath);
@@ -3679,7 +3830,6 @@ public sealed class BackupService(
         public string? LinkDestination { get; init; }
         public int? MaxBandwidthMbps { get; init; }
         public bool PreferRunnerProgressOnly { get; init; }
-        public required IVaultLogger Logger { get; init; }
         public CancellationToken CancellationToken { get; init; }
     }
 
@@ -3852,7 +4002,7 @@ public sealed class BackupService(
 
             if (OperatingSystem.IsMacOS() && IsMacManagedMountPath(fullPath) && !IsNetworkMountPath(fullPath))
             {
-                RuntimeLog.WriteWarning($"[BackupService] Skipping free-space check for '{fullPath}': network mount not detected.");
+                Console.WriteLine($"[BackupService] Skipping free-space check for '{fullPath}': network mount not detected.");
                 return null;
             }
 
@@ -3871,7 +4021,7 @@ public sealed class BackupService(
         }
         catch (Exception ex)
         {
-            RuntimeLog.WriteWarning($"[BackupService] Failed to read disk space for '{path}': {ex.Message}");
+            Console.WriteLine($"[BackupService] Failed to read disk space for '{path}': {ex.Message}");
             return null;
         }
     }

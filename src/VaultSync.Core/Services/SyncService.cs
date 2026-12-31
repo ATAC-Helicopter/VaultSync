@@ -13,30 +13,35 @@ namespace VaultSync.Core.Services
 
         public SyncService() : this(ChooseRunner()) { }
 
-        public SyncService(IVaultLogger logger) : this(ChooseRunner(logger)) { }
-
         public SyncService(ISyncRunner runner)
         {
             _runner = runner;
         }
 
-        public Task<int> SyncAsync(Project project, string destination, bool dryRun, CancellationToken ct)
-            => _runner.SyncAsync(project, destination, dryRun, ct);
+        public async Task<int> SyncAsync(Project project, string destination, bool dryRun, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            BackupSafetyService.EnsureSafeBackupRoot(project, destination);
+            string identity = SourceAvailabilityService.Require(project.RootPath);
+            int result = await _runner.SyncAsync(project, destination, dryRun, ct).ConfigureAwait(false);
+            SourceAvailabilityService.Require(project.RootPath, identity);
+            return result;
+        }
 
         public string RunnerName => _runner.Name;
 
-        private static ISyncRunner ChooseRunner(IVaultLogger? logger = null)
+        private static ISyncRunner ChooseRunner()
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 // Prefer robocopy if present; otherwise fail with an actionable setup error.
-                if (IsOnPath("robocopy")) return new RobocopyRunner(logger: logger);
+                if (IsOnPath("robocopy")) return new RobocopyRunner();
 
                 throw new InvalidOperationException("robocopy not found on PATH. Install it (comes with Windows) or add to PATH.");
             }
 
             // macOS/Linux: rsync
-            if (IsOnPath("rsync")) return new RsyncRunner(logger: logger);
+            if (IsOnPath("rsync")) return new RsyncRunner();
 
             throw new InvalidOperationException("rsync not found on PATH. Please install rsync.");
         }

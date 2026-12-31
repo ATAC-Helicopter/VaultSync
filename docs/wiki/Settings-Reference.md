@@ -9,7 +9,7 @@ saved automatically unless an action opens a confirmation or file picker.
 
 | Control | What it does |
 | --- | --- |
-| Projects root | Default parent folder used to discover project candidates. It does not back up every child automatically. |
+| Project locations | Ordered parent folders used to find project candidates. Earlier versions use **Projects root**. Register each candidate you want to back up. |
 | Resume where you left off | Opens the page that was active when VaultSync last closed. |
 | Launch at system startup | Starts VaultSync when you sign in. |
 | Show tray icon | Keeps the tray/menu icon available for quick actions. |

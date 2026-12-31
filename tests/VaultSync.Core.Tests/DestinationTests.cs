@@ -299,7 +299,7 @@ public sealed class CredentialVaultTests
             var vault = new CredentialVault(indexPath);
             const string keyRef = "cred-project-0123456789abcdef0123456789abcdef";
             const string username = "backup-user";
-            const string secret = "native secret with spaces";
+            const string secret = "  native secret with spaces  ";
 
             vault.SaveSecret(keyRef, username, secret, preferKeychain: true);
 

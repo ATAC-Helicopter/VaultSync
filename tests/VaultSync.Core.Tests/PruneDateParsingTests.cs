@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using VaultSync.CLI;
 using VaultSync.CLI.Commands;
@@ -12,6 +13,7 @@ using Xunit;
 
 namespace VaultSync.Core.Tests;
 
+[Collection("CLI console output")]
 public sealed class PruneDateParsingTests
 {
     [Fact]
@@ -64,16 +66,45 @@ public sealed class PruneDateParsingTests
             IsProtected = true
         });
 
-        int exitCode = await Program.Main(
-        [
-            "prune", "CLI Prune", "--before", "2099-01-01",
-            "--db", database, "--json"
-        ]);
+        using JsonDocument result = await RunPruneJsonAsync(database, "CLI Prune");
 
-        Assert.Equal(0, exitCode);
+        Assert.Equal(3, result.RootElement.GetProperty("totalSnapshots").GetInt32());
+        Assert.Equal(eligible, Assert.Single(result.RootElement.GetProperty("plannedDeletions").EnumerateArray()).GetInt32());
         int[] remaining = [.. repository.GetSnapshotsForProject("CLI Prune").Select(snapshot => snapshot.Id)];
         Assert.Contains(backed, remaining);
         Assert.Contains(protectedSnapshot, remaining);
         Assert.DoesNotContain(eligible, remaining);
+    }
+
+    [Fact]
+    public async Task PruneCommandReportsEmptyHistoryAsJson()
+    {
+        using var root = new TempDirectory();
+        string database = Path.Combine(root.Path, "vaultsync.db");
+        SqliteRepository repository = TestRepository.Create(database);
+        TestRepository.AddProject(repository, "Empty", root.Path);
+
+        using JsonDocument result = await RunPruneJsonAsync(database, "Empty");
+
+        Assert.Equal(0, result.RootElement.GetProperty("totalSnapshots").GetInt32());
+        Assert.Empty(result.RootElement.GetProperty("plannedDeletions").EnumerateArray());
+    }
+
+    private static async Task<JsonDocument> RunPruneJsonAsync(string database, string projectName)
+    {
+        _ = Spectre.Console.AnsiConsole.Console;
+        TextWriter originalOutput = Console.Out;
+        using var output = new StringWriter();
+        Console.SetOut(output);
+        try
+        {
+            Assert.Equal(0, await Program.Main(
+                ["prune", projectName, "--before", "2099-01-01", "--db", database, "--json"]));
+            return JsonDocument.Parse(output.ToString());
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+        }
     }
 }

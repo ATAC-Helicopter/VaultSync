@@ -33,7 +33,9 @@ namespace VaultSync.CLI.Commands
         public bool Verify { get; init; }
 
         [CommandOption("--dry-run")]
+        [System.ComponentModel.Description("Print a finite, read-only watch plan without snapshots or transfers")]
         public bool DryRun { get; init; }
+
 
         [CommandOption("--quiet")]
         public bool Quiet { get; init; }
@@ -44,11 +46,21 @@ namespace VaultSync.CLI.Commands
         private static readonly System.Threading.SemaphoreSlim _cycleGate = new(1, 1);
         private sealed record WatchPlan(Core.Models.Project Project, bool DoSync, bool DoVerify);
 
-        protected override Task<int> ExecuteAsync(CommandContext context, WatchSettings s, CancellationToken cancellationToken)
+        public override Task<int> ExecuteAsync(CommandContext context, WatchSettings s, CancellationToken cancellationToken)
             => RunAsync(s, cancellationToken);
 
         internal static async Task<int> RunAsync(WatchSettings settings, CancellationToken cancellationToken)
         {
+            string? invalid = null;
+            if (settings.DebounceMs <= 0)
+                invalid = "--debounce-ms must be positive.";
+            if ((settings.Sync || settings.Verify) && string.IsNullOrWhiteSpace(settings.Destination))
+                invalid = "--sync/--verify requires --dest.";
+            if (invalid is not null)
+                return Failure(invalid, 2);
+            if (settings.DryRun)
+                return Preview(settings, cancellationToken);
+
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             ConsoleCancelEventHandler onCancel = (_, args) =>
             {
@@ -66,33 +78,32 @@ namespace VaultSync.CLI.Commands
                 if (plan is null)
                     return 2;
 
-                if (!settings.Quiet)
-                    WriteWatchPlan(plan, settings);
-                if (!await RunCycleAsync(repo, plan, settings, stopping.Token, "startup"))
-                    return 2;
-                stopping.Token.ThrowIfCancellationRequested();
-
-                using var watcher = new FileSystemWatcher(plan.Project.RootPath)
+                // Reopen by ID after a verified reconnect or an explicit relocation.
+                // Disposing the debouncer drains outstanding work before rebinding.
+                while (true)
                 {
-                    IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
-                };
-                await using var debouncer = new AsyncDebouncer(Math.Max(100, settings.DebounceMs));
-                var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                AttachHandlers(watcher, debouncer, repo, plan, settings, stopping.Token, failed);
-                watcher.EnableRaisingEvents = true;
-                try
-                {
-                    if (!settings.Quiet)
-                        AnsiConsole.MarkupLine("[grey]Press Ctrl+C to stop.[/]");
-                    await Task.WhenAny(Task.Delay(Timeout.Infinite, stopping.Token), failed.Task);
                     stopping.Token.ThrowIfCancellationRequested();
-                    stopping.Cancel();
-                    return 2;
-                }
-                finally
-                {
-                    watcher.EnableRaisingEvents = false;
+                    var current = repo.GetProjectById(plan.Project.Id);
+                    if (current is null || current.ExternalId != plan.Project.ExternalId)
+                        return Failure("The watched project registration has changed.", 2);
+                    plan = plan with { Project = current };
+                    try
+                    {
+                        repo.VerifySource(current);
+                        if (!settings.Quiet) WriteWatchPlan(plan, settings);
+                        if (!await WatchLocationAsync(repo, plan, settings, stopping.Token)) return 2;
+                    }
+                    catch (IOException error)
+                    {
+                        if (SourceAvailabilityService.Inspect(current.RootPath, null, out _) == SourceState.Available)
+                        {
+                            try { repo.VerifySource(current); }
+                            catch (IOException) { await Task.Delay(2000, stopping.Token); continue; }
+                            Log.Exception(error, "Watcher I/O failed");
+                            return 2;
+                        }
+                    }
+                    await Task.Delay(1000, stopping.Token);
                 }
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -111,18 +122,87 @@ namespace VaultSync.CLI.Commands
             }
         }
 
+        private static async Task<bool> WatchLocationAsync(SqliteRepository repo, WatchPlan plan,
+            WatchSettings settings, CancellationToken token)
+        {
+            using var watcher = new FileSystemWatcher(plan.Project.RootPath)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
+            };
+            await using var debouncer = new AsyncDebouncer(Math.Max(100, settings.DebounceMs));
+            var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var rebind = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            AttachHandlers(watcher, debouncer, repo, plan, settings, token, failed, rebind);
+            watcher.EnableRaisingEvents = true;
+            try
+            {
+                if (!await RunCycleAsync(repo, plan, settings, token, "startup")) return false;
+                while (true)
+                {
+                    await Task.WhenAny(Task.Delay(2000, token), failed.Task, rebind.Task);
+                    token.ThrowIfCancellationRequested();
+                    var latest = repo.GetProjectById(plan.Project.Id);
+                    if (latest is null || latest.ExternalId != plan.Project.ExternalId) return false;
+                    if (latest.RootPath != plan.Project.RootPath || rebind.Task.IsCompleted) return true;
+                    repo.VerifySource(latest);
+                    if (failed.Task.IsCompleted) return false;
+                }
+            }
+            finally { watcher.EnableRaisingEvents = false; }
+        }
+
+        private static int Preview(WatchSettings settings, CancellationToken cancellationToken)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string db = ConfigHelper.ResolveDbForInspection(settings.DbPath);
+                if (!File.Exists(db))
+                    return Failure("The selected database does not exist. Register the project first.", 1);
+                var repo = new SqliteRepository(db, readOnly: true);
+                WatchPlan? plan = CreateWatchPlan(repo, settings);
+                if (plan is null)
+                    return 2;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!settings.Quiet)
+                {
+                    AnsiConsole.MarkupLine($"Watch plan for [bold]{Markup.Escape(plan.Project.Name)}[/]: " +
+                        $"snapshot at startup and on changes; debounce {Math.Max(100, settings.DebounceMs)} ms; " +
+                        $"mirror: {plan.DoSync}; verify: {plan.DoVerify}.");
+                    AnsiConsole.MarkupLine("No watching, snapshots, or transfers started. Destination, transfer tools, and payload bytes were not checked.");
+                }
+                return 0;
+            }
+            catch (OperationCanceledException)
+            {
+                return Failure("Watch planning was cancelled.", 130);
+            }
+            catch (Exception error)
+            {
+                Log.Exception(error, "Watcher planning failed");
+                return Failure("Watch planning failed. Check database access and supported schema; see the private CLI log.", 1);
+            }
+        }
+
+        private static int Failure(string message, int exitCode)
+        {
+            Console.Error.WriteLine(message);
+            return exitCode;
+        }
+
         private static WatchPlan? CreateWatchPlan(SqliteRepository repo, WatchSettings settings)
         {
             Core.Models.Project? project = repo.GetProjectByName(settings.ProjectName);
             if (project is null)
             {
-                AnsiConsole.MarkupLine($"[red]Error:[/] Project '{Markup.Escape(settings.ProjectName)}' not found");
+                Failure("No registered project matches the supplied name.", 2);
                 return null;
             }
 
             if (!Directory.Exists(project.RootPath))
             {
-                AnsiConsole.MarkupLine($"[red]Error:[/] Project path not found: {Markup.Escape(project.RootPath)}");
+                Failure("The registered project source is unavailable.", 2);
                 return null;
             }
 
@@ -130,7 +210,7 @@ namespace VaultSync.CLI.Commands
             bool doSync = settings.Sync || doVerify;
             if (doSync && string.IsNullOrWhiteSpace(settings.Destination))
             {
-                AnsiConsole.MarkupLine("[red]Error:[/] --sync/--verify requires --dest");
+                Failure("--sync/--verify requires --dest.", 2);
                 return null;
             }
 
@@ -155,7 +235,7 @@ namespace VaultSync.CLI.Commands
             WatchPlan plan,
             WatchSettings settings,
             CancellationToken cancellationToken,
-            TaskCompletionSource failed)
+            TaskCompletionSource failed, TaskCompletionSource rebind)
         {
             watcher.Changed += (_, e) => QueueCycle(debouncer, repo, plan, settings, cancellationToken, failed, $"{e.ChangeType}: {e.FullPath}");
             watcher.Created += (_, e) => QueueCycle(debouncer, repo, plan, settings, cancellationToken, failed, $"{e.ChangeType}: {e.FullPath}");
@@ -164,8 +244,7 @@ namespace VaultSync.CLI.Commands
             watcher.Error += (_, e) =>
             {
                 Log.Exception(e.GetException(), "Filesystem watcher failed");
-                Console.Error.WriteLine("Filesystem watcher failed. See the VaultSync CLI log for details.");
-                failed.TrySetResult();
+                rebind.TrySetResult();
             };
         }
 
@@ -241,7 +320,7 @@ namespace VaultSync.CLI.Commands
             bool quiet,
             CancellationToken token)
         {
-            var snapSvc = new SnapshotService(repo, new HashService(), CliVaultLogger.Instance);
+            var snapSvc = new SnapshotService(repo, new HashService());
             int snapId = await snapSvc.CreateSnapshotAsync(
                 project,
                 fullHash: true,
@@ -274,7 +353,8 @@ namespace VaultSync.CLI.Commands
             CancellationToken token)
         {
             string dest = ConfigHelper.ExpandUserPath(settings.Destination!);
-            var syncSvc = new SyncService(CliVaultLogger.Instance);
+            using var source = repo.AcquireSource(plan.Project);
+            var syncSvc = new SyncService();
             int code = await syncSvc.SyncAsync(plan.Project, dest, settings.DryRun, token);
             if (code != 0)
             {

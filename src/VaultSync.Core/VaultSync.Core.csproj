@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="Dapper" />
+    <PackageReference Include="SharpZipLib" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <!-- Keep this direct pin: the Microsoft.Data.Sqlite transitive baseline otherwise resolves a vulnerable native SQLite build. -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
@@ -15,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Resources/Inspection/warmup.metadata" />
+    <EmbeddedResource Include="Resources/Inspection/warmup.raw" />
+    <!-- The Linux recovery worker admits a flat, bounded publish layout. -->
+    <None Include="../../tools/licenses/sharpziplib-LICENSE.txt" Link="sharpziplib-LICENSE.txt"
+          CopyToPublishDirectory="PreserveNewest" />
     <Compile Remove="artifacts\**\*.cs" />
     <EmbeddedResource Remove="artifacts\**\*" />
     <None Remove="artifacts\**\*" />

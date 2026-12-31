@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using VaultSync.Core.Config;
+using VaultSync.Core.Models;
 using VaultSync.UI.Notifications;
 using VaultSync.UI.ViewModels;
 using VaultSync.UI.ViewModels.Notifications;
@@ -47,6 +48,7 @@ public partial class App : Application
     public static bool IsCrashing { get; private set; }
 
     public static AppViewModel? AppViewModelInstance { get; private set; }
+    internal static ActiveInstallationReporter? InstallationActivity { get; private set; }
 
     // Keep a reference to the tray/menu-bar icon so it stays alive.
     private TrayIcon? _trayIcon;
@@ -83,8 +85,6 @@ public partial class App : Application
     private static readonly TimeSpan EncryptedOpenTempRetention = TimeSpan.FromMinutes(30);
     private const int DefaultEncryptedOpenTimeoutMinutes = 10;
     private static int _encryptedOpenInFlight;
-    private static long _uiHeartbeatTicks;
-    private static int _uiHangReported;
     private static Timer? _uiWatchdogTimer;
     private static DispatcherTimer? _uiHeartbeatTimer;
 
@@ -143,6 +143,18 @@ public partial class App : Application
 
     private void InitializeDesktopApplication(IClassicDesktopStyleApplicationLifetime desktop)
     {
+        string localData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VaultSync");
+        ProductDiagnostics.Initialize(Path.Combine(localData, "product-diagnostics"), typeof(App).Assembly);
+        InstallationActivity = new ActiveInstallationReporter(Path.Combine(localData, "installation-activity"));
+        ProductDiagnostics.Record(VaultSync.Core.Models.DiagnosticOperation.Application, VaultSync.Core.Models.DiagnosticOutcome.Started);
+        desktop.Exit += (_, _) =>
+        {
+            if (ProductDiagnostics.IsBeta)
+                ProductDiagnostics.Record(DiagnosticOperation.Application, DiagnosticOutcome.Completed, phase: DiagnosticPhase.Cleanup);
+            ProductDiagnostics.Shutdown();
+            InstallationActivity?.Dispose();
+            InstallationActivity = null;
+        };
         CrashHandler.RegisterAvalonia();
         WireGlobalExceptionHandlers();
         WireLifecycleBreadcrumbs(desktop);
@@ -157,7 +169,7 @@ public partial class App : Application
         ConfigureSystemNotifications();
         if (ConfigStore.GetSnapshot().Behavior?.ShowTrayIcon is true)
             CreateTrayIcon(desktop);
-        StartUiWatchdog();
+        StartUiWatchdog(desktop);
     }
 
     private void ConfigureLanguageChanges()
@@ -205,6 +217,10 @@ public partial class App : Application
         {
             if (!TryShowOnboarding(desktop))
                 TryShowWhatsNew(desktop);
+            if (ProductDiagnostics.IsBeta)
+                ProductDiagnostics.Record(DiagnosticOperation.Application, DiagnosticOutcome.Completed, phase: DiagnosticPhase.Initialize);
+            InstallationActivity?.MarkActive();
+            _ = ProductDiagnosticWindows.ShowStartupNoticesAsync(desktop.MainWindow, InstallationActivity);
         });
         _ = Task.Run(CleanupStaleEncryptedOpenTempFolders, CancellationToken.None);
         _ = HandleInitialActivationArgsAsync(desktop);
@@ -291,41 +307,57 @@ public partial class App : Application
     }
 
 
-    private static void StartUiWatchdog()
+    private static void StartUiWatchdog(IClassicDesktopStyleApplicationLifetime desktop)
     {
         if (_uiHeartbeatTimer is not null)
             return;
 
-        _uiHeartbeatTicks = DateTime.UtcNow.Ticks;
-        _uiHeartbeatTimer = new DispatcherTimer
+        var monitor = new UiHeartbeatMonitor(Stopwatch.GetTimestamp());
+        var foregroundInterval = TimeSpan.FromMilliseconds(250);
+        var backgroundInterval = TimeSpan.FromSeconds(1);
+        var timer = new DispatcherTimer { Interval = foregroundInterval };
+        timer.Tick += (_, _) =>
         {
-            Interval = TimeSpan.FromMilliseconds(250)
+            bool visible = desktop.MainWindow is { IsVisible: true, WindowState: not WindowState.Minimized };
+            monitor.Beat(includeInLatencySamples: visible);
+            TimeSpan interval = visible ? foregroundInterval : backgroundInterval;
+            if (timer.Interval != interval)
+                timer.Interval = interval;
         };
-        _uiHeartbeatTimer.Tick += (_, _) =>
-        {
-            Interlocked.Exchange(ref _uiHeartbeatTicks, DateTime.UtcNow.Ticks);
-            if (Interlocked.Exchange(ref _uiHangReported, 0) == 1)
-            {
-                DiagnosticsLogger.Record("UI heartbeat resumed after stall.");
-            }
-        };
-        _uiHeartbeatTimer.Start();
+        _uiHeartbeatTimer = timer;
+        timer.Start();
 
+        int checking = 0;
         _uiWatchdogTimer = new Timer(_ =>
         {
-            long last = Interlocked.Read(ref _uiHeartbeatTicks);
-            double ageMs = (DateTime.UtcNow - new DateTime(last, DateTimeKind.Utc)).TotalMilliseconds;
-            if (ageMs < 3000)
+            if (Interlocked.Exchange(ref checking, 1) != 0)
                 return;
+            try
+            {
+                var observation = monitor.Poll(Stopwatch.GetTimestamp());
+                if (observation.Recovery is { } recovery)
+                {
+                    DiagnosticsLogger.Record($"UI heartbeat resumed after stall ({recovery.TotalMilliseconds:0}ms).");
+                    if (ProductDiagnostics.IsBeta)
+                        ProductDiagnostics.Record(DiagnosticOperation.UserInterface, DiagnosticOutcome.Completed, duration: recovery);
+                }
+                if (ProductDiagnostics.IsBeta && observation.Sample is { } sample)
+                    ProductDiagnostics.Record(DiagnosticOperation.UserInterface, DiagnosticOutcome.Completed, duration: sample);
+                if (observation.Hang is not { } hang)
+                    return;
 
-            if (Interlocked.Exchange(ref _uiHangReported, 1) == 1)
-                return;
-
-            var proc = System.Diagnostics.Process.GetCurrentProcess();
-            DiagnosticsLogger.Record(
-                $"UI hang suspected ({ageMs:0}ms). Threads={proc.Threads.Count}, " +
-                $"WorkingSetMB={proc.WorkingSet64 / (1024 * 1024)}, GC0={GC.CollectionCount(0)}, GC1={GC.CollectionCount(1)}, GC2={GC.CollectionCount(2)}");
-            DiagnosticsLogger.TryCollectDump($"ui_hang_{ageMs:0}ms");
+                double ageMs = hang.TotalMilliseconds;
+                using var process = Process.GetCurrentProcess();
+                DiagnosticsLogger.Record(
+                    $"UI hang suspected ({ageMs:0}ms). Threads={process.Threads.Count}, " +
+                    $"WorkingSetMB={process.WorkingSet64 / (1024 * 1024)}, GC0={GC.CollectionCount(0)}, GC1={GC.CollectionCount(1)}, GC2={GC.CollectionCount(2)}");
+                DiagnosticsLogger.TryCollectDump($"ui_hang_{ageMs:0}ms");
+                ProductDiagnostics.Record(DiagnosticOperation.UserInterface, DiagnosticOutcome.Hang, duration: hang);
+            }
+            finally
+            {
+                Volatile.Write(ref checking, 0);
+            }
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     }
 
@@ -457,7 +489,7 @@ public partial class App : Application
             _trayPanelService ??= new TrayPanelService(desktop, () => AppViewModelInstance);
             _trayIcon.Clicked += (_, _) => _trayPanelService?.Toggle();
         }
-        _trayIcon.IsVisible = true;
+        TrayIcon.SetIcons(this, [_trayIcon]);
     }
 
     private void QueueTrayIconCreate(IClassicDesktopStyleApplicationLifetime desktop)
@@ -801,6 +833,7 @@ public partial class App : Application
 
         try
         {
+            TrayIcon.SetIcons(this, null);
             trayIcon.Dispose();
         }
         catch (Exception ex)
@@ -1335,6 +1368,7 @@ public partial class App : Application
                         return;
 
                     DiagnosticsLogger.RecordException("Global unobserved task exception", e.Exception, includeStack: true);
+                    ProductDiagnostics.Record(VaultSync.Core.Models.DiagnosticOperation.BackgroundTask, VaultSync.Core.Models.DiagnosticOutcome.Failed, e.Exception);
                     Telemetry.Log("app_crash", b => b
                         .WithException(e.Exception)
                         .WithCode(TelemetrySourceCode, "unobserved_task"));

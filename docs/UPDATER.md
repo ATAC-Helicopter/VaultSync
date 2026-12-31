@@ -2,9 +2,30 @@
 
 VaultSync uses GitHub Releases for update discovery and supports patch assets to avoid full-installer downloads on every update.
 
+The primary patch base for 1.9.0-beta.3 is the published 1.9.0-beta.2.
+Each platform and package layout requires its own installed upgrade and
+user-data-preservation check. Other installations use the full package.
+
+The 1.9 staging change accepts exact release assets under the current
+repository owner and the planned FG Labs owner. This is preparation for a
+possible transfer, not permission to transfer today: a compatible release must
+ship and be adopted first. See [organization transfer](ORGANIZATION_TRANSFER.md).
+
 ## Channels
 - Stable: latest non-prerelease release.
-- Beta/Dev: prerelease-capable flow for `Dev` branch builds that use a prerelease suffix (when enabled in app settings).
+- Beta/Dev: when enabled in settings, discovers published releases whose
+  `target_commitish` is `Dev`, compares their version tags with the installed
+  version and the stable candidate, and requires a valid canonical manifest.
+  This field selects a channel; the updater downloads release assets, not branch
+  contents. A new source commit with the same version is not a new update.
+
+The 1.9.0 beta packaging source may be the unmerged preparation head. Its actual
+SHA/ref must remain bound to provenance, and its immutable tag must select that
+SHA. Keeping `target_commitish=Dev` for old-client discovery does not merge #736
+or change Dev. Draft assembly now checks this binding and the exact complete
+non-Store beta inventory before/after upload. It creates no tag or release and
+never publishes. Live staging and exact installed 1.8.9 upgrades are not yet
+qualified; see [release signing](RELEASE_SIGNING.md#unmerged-190-beta-source--vs-1902).
 
 ## Required Release Assets
 - Canonical release manifest:
@@ -31,6 +52,28 @@ command under `~/.local` without requiring a distro-specific package manager.
 macOS can use architecture-specific patch names:
 - `vaultsync-patch-macos-apple-silicon.*`
 - `vaultsync-patch-macos-intel.*`
+
+For the planned **VaultSync 1.8.11** maintenance release, **1.8.10** is the only
+configured direct-download patch predecessor. All patch and installer assets
+require qualification on the actual installed predecessor. Other versions use
+verified full-installer fallback when the patch is not eligible.
+
+### Planned repository transfer
+
+1.8.11 explicitly accepts exact release asset paths from
+`ATAC-Helicopter/VaultSync` and `FGLabs-dev/VaultSync`. A historical manifest
+can use the former while GitHub's published metadata uses the latter; size,
+digest, exact tag, filename and release identity checks still apply. The old
+GitHub REST endpoint relies on GitHub's repository transfer redirect. Do not
+reuse the old repository path or transfer ownership before the compatibility
+release is qualified and published at the old location.
+
+An installed 1.8.10 or earlier client that misses the transition release may
+reject new-owner URLs after the transfer. Keep the official manual installer
+available and explicitly document this limitation. Do not weaken existing
+verification or promise automatic recovery on unmodified legacy clients.
+AppImage users currently running a temporary image may need a full persistent
+AppImage download for the initial upgrade.
 
 VaultSync 1.8.9 targets 1.8.8 as its primary patch predecessor on every direct-
 download platform. Windows, macOS, and Linux additionally consider 1.8.2,
@@ -110,6 +153,11 @@ binary or `vaultsync` launcher. Linux AppImage updates use the same deferred
 relaunch pattern because launching the downloaded AppImage while the old app is
 still alive can be consumed by the single-instance guard.
 
+Linux offers media for the running architecture. An AppImage installation
+prefers an AppImage update. A Debian package requires `dpkg`, `apt-get` and
+`pkexec`. When those tools are unavailable, VaultSync offers the AppImage or
+tar archive for the same architecture, if present.
+
 ## Release Validation
 After publishing assets, verify:
 - canonical release manifest resolves and passes schema v1 validation
@@ -131,7 +179,27 @@ payload-level contract describing the files inside one platform patch.
 
 ## 1.9.0 planning baseline
 
-The active target is `1.9.0`, with exact `1.8.9` as the primary upgrade
-predecessor. This is a planning identity, not evidence of a qualified patch
-or migration. Native upgrades, format compatibility, and installer fallback
-must pass the 1.9.0 gates before release; extra patch bases remain disabled.
+The stable `1.9.0` release contract requires upgrade and rollback from the
+published `1.8.11`. The packaging workflow requires this baseline and qualifies
+the full Windows installer, the macOS DMGs on Apple Silicon and Intel, and
+the Debian packages on x64 and ARM64. These checks run even when patch assets
+are disabled. The same run binds each installer to the canonical manifest and
+retains test evidence with the source commit.
+
+The 1.9.0 patch builder also checks the primary predecessor's published managed
+file inventory. A macOS Apple Silicon rehearsal against 1.8.11 found four
+obsolete managed assemblies, including the previous chart library. Use the
+full DMG on that path. An overlay patch would leave those assemblies behind.
+
+Patch delivery, interactive installation, other Linux package formats and
+Store delivery require their own evidence before claiming support for those paths.
+
+## Release provenance verification
+
+Candidate, beta and stable release preparation verifies GitHub/Sigstore provenance
+signatures for the canonical manifest and every declared asset, including patch
+JSON and ZIP. Proof is retained outside the release asset inventory. Updater
+schema, asset names and byte-integrity checks remain compatible; desktop clients
+do not verify Sigstore at runtime. Native publisher signing and notarization
+remain separate from provenance, and unsigned distribution metadata stays
+truthful. See [release signing policy](RELEASE_SIGNING.md).

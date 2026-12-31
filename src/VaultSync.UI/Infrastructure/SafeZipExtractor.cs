@@ -4,14 +4,12 @@ using System.IO.Compression;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using VaultSync.Core.Services;
 
 namespace VaultSync.UI.Infrastructure;
 
 internal static class SafeZipExtractor
 {
-    private const int MaxEntryCount = 100_000;
-    private const long MaxExtractedBytes = 8L * 1024 * 1024 * 1024;
-
     public static void ExtractToDirectory(string archivePath, string destinationDirectory, bool overwriteFiles = true)
     {
         using ZipArchive archive = ZipFile.OpenRead(archivePath);
@@ -44,7 +42,7 @@ internal static class SafeZipExtractor
 
     internal static void ValidateArchiveShape(ZipArchive archive)
     {
-        if (archive.Entries.Count > MaxEntryCount)
+        if (archive.Entries.Count > BackupArchiveCryptoService.MaxRestorableZipEntries)
             throw new InvalidDataException("Archive contains too many entries.");
 
         var paths = new HashSet<string>(GetPathComparer());
@@ -67,7 +65,7 @@ internal static class SafeZipExtractor
                 throw new InvalidDataException("Archive extracted size exceeds the supported limit.");
             }
 
-            if (extractedBytes > MaxExtractedBytes)
+            if (extractedBytes > BackupArchiveCryptoService.MaxRestorableZipBytes)
                 throw new InvalidDataException("Archive extracted size exceeds the supported limit.");
         }
     }

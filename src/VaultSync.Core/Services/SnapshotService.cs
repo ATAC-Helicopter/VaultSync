@@ -35,8 +35,7 @@ public class SnapshotService
         FilterService Filter,
         IEnumerable<FileEntry> PreviousEntries,
         ScanCacheState? Cache,
-        bool ForceFullScan,
-        IVaultLogger Logger);
+        bool ForceFullScan);
 
     private sealed class HashProgressReporter(
         int totalToHash,
@@ -112,14 +111,13 @@ public class SnapshotService
         private void ScanDirectory(string fullDirectory, string relativeDirectory)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!TryReadDirectoryMtime(fullDirectory, out long mtimeTicks))
-                return;
+            long mtimeTicks = Directory.GetLastWriteTimeUtc(fullDirectory).Ticks;
 
             directoryMtimeCache[relativeDirectory] = mtimeTicks;
             if (TryReuseDirectory(relativeDirectory, mtimeTicks))
                 return;
 
-            foreach (string childDirectory in EnumerateDirectoriesSafely(fullDirectory))
+            foreach (string childDirectory in Directory.GetDirectories(fullDirectory))
                 ScanChildDirectory(childDirectory);
 
             AddFiles(fullDirectory);
@@ -147,7 +145,7 @@ public class SnapshotService
                 return;
             if (IsLinkedPath(childDirectory))
             {
-                request.Logger.Verbose($"[SnapshotService] Skipping linked directory '{childDirectory}'.");
+                RuntimeLog.WriteVerbose($"[SnapshotService] Skipping linked directory '{childDirectory}'.");
                 return;
             }
 
@@ -157,14 +155,14 @@ public class SnapshotService
 
         private void AddFiles(string fullDirectory)
         {
-            foreach (string file in EnumerateFilesSafely(fullDirectory))
+            foreach (string file in Directory.GetFiles(fullDirectory))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (request.Filter.ShouldExclude(request.Project.RootPath, file))
                     continue;
                 if (IsLinkedPath(file))
                 {
-                    request.Logger.Verbose($"[SnapshotService] Skipping linked file '{file}'.");
+                    RuntimeLog.WriteVerbose($"[SnapshotService] Skipping linked file '{file}'.");
                     continue;
                 }
 
@@ -174,76 +172,13 @@ public class SnapshotService
 
         private void AddFile(string file)
         {
-            try
-            {
-                var info = new FileInfo(file);
-                string relative = Path.GetRelativePath(request.Project.RootPath, file).Replace('\\', '/');
-                _results.Add(new FileEntry(relative, info.Length, info.LastWriteTimeUtc, string.Empty));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                request.Logger.Verbose($"[SnapshotService] Skipping inaccessible file '{file}': {ex.Message}");
-            }
+            var info = new FileInfo(file);
+            string relative = Path.GetRelativePath(request.Project.RootPath, file).Replace('\\', '/');
+            _results.Add(new FileEntry(relative, info.Length, info.LastWriteTimeUtc, string.Empty));
         }
 
-        private bool TryReadDirectoryMtime(string fullDirectory, out long mtimeTicks)
-        {
-            try
-            {
-                var info = new DirectoryInfo(fullDirectory);
-                mtimeTicks = info.Exists ? info.LastWriteTimeUtc.Ticks : 0;
-                return info.Exists;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                request.Logger.Verbose(
-                    $"[SnapshotService] Skipping inaccessible directory '{fullDirectory}': {ex.Message}");
-                mtimeTicks = 0;
-                return false;
-            }
-        }
-
-        private string[] EnumerateDirectoriesSafely(string fullDirectory)
-        {
-            try
-            {
-                return Directory.GetDirectories(fullDirectory);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                request.Logger.Verbose(
-                    $"[SnapshotService] Cannot enumerate directories in '{fullDirectory}': {ex.Message}");
-                return [];
-            }
-        }
-
-        private string[] EnumerateFilesSafely(string fullDirectory)
-        {
-            try
-            {
-                return Directory.GetFiles(fullDirectory);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                request.Logger.Verbose(
-                    $"[SnapshotService] Cannot enumerate files in '{fullDirectory}': {ex.Message}");
-                return [];
-            }
-        }
-
-        private bool IsLinkedPath(string path)
-        {
-            try
-            {
-                return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FileNotFoundException)
-            {
-                request.Logger.Verbose(
-                    $"[SnapshotService] Skipping path with unverifiable link status '{path}': {ex.Message}");
-                return true;
-            }
-        }
+        private static bool IsLinkedPath(string path) =>
+            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
         private static Dictionary<string, List<FileEntry>> BuildPrevByDir(IEnumerable<FileEntry> entries)
         {
@@ -299,11 +234,15 @@ public class SnapshotService
             },
             ct);
 
-    public async Task<int> CreateSnapshotAsync(
+    public Task<int> CreateSnapshotAsync(Project project, bool fullHash, SnapshotCreationOptions options,
+        CancellationToken ct = default) => ProductDiagnostics.TraceBetaAsync(DiagnosticOperation.Snapshot,
+            () => CreateSnapshotCoreAsync(project, fullHash, options, ct));
+
+    private async Task<int> CreateSnapshotCoreAsync(
         Project project,
         bool fullHash,
         SnapshotCreationOptions options,
-        CancellationToken ct = default)
+        CancellationToken ct)
     {
         if (project is null) throw new ArgumentNullException(nameof(project));
         ArgumentNullException.ThrowIfNull(options);
@@ -327,6 +266,9 @@ public class SnapshotService
         {
             ct.ThrowIfCancellationRequested();
 
+            using var lease = _repo.AcquireSource(project);
+            bool relocated = _repo.RequiresRehash(project.Id);
+            fullHash |= relocated;
             SnapshotBaseline baseline = await LoadSnapshotBaselineAsync(project, ct).ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
@@ -337,7 +279,7 @@ public class SnapshotService
             // Build current file list (with optional scan cache)
             string filterHash = ComputeFilterHash(filter);
             ScanCacheState? cache = options.UseScanCache ? ScanCacheStore.TryLoad(project, filterHash) : null;
-            bool forceFullScan = ShouldForceFullScan(cache, options.UseScanCache, options.AggressiveScanCache);
+            bool forceFullScan = relocated || ShouldForceFullScan(cache, options.UseScanCache, options.AggressiveScanCache);
 
             var dirMtimeCache = new Dictionary<string, long>(StringComparer.Ordinal);
             var scanRequest = new SnapshotScanRequest(
@@ -345,8 +287,7 @@ public class SnapshotService
                 filter,
                 baseline.PreviousFiles.Values,
                 cache,
-                forceFullScan,
-                _logger);
+                forceFullScan);
             List<FileEntry> currentEntries = BuildCurrentEntries(
                 scanRequest,
                 dirMtimeCache,
@@ -359,7 +300,7 @@ public class SnapshotService
 
             SnapshotChangeSet changes = BuildSnapshotChangeSet(project, currentEntries, baseline.PreviousFiles, ct);
 
-            int snapshotId = options.HashNow
+            int snapshotId = relocated || options.HashNow
                 ? await HashAndPersistSnapshotAsync(
                     project,
                     changes,
@@ -379,6 +320,7 @@ public class SnapshotService
             // The cache describes the durable snapshot baseline. Publishing it
             // before hashing/persistence succeeds can make a cancelled run's
             // directory mtimes suppress changes during the next cached scan.
+            if (relocated) _repo.CompleteRehash(project.Id);
             UpdateScanCache(project, filterHash, cache, forceFullScan, dirMtimeCache);
             return snapshotId;
         }, ct);
@@ -485,7 +427,7 @@ public class SnapshotService
         {
             ct.ThrowIfCancellationRequested();
 
-            string hash = ResolveDeferredSnapshotHash(meta.Rel, baseline.PreviousFiles, fullHash);
+            string hash = ResolveDeferredSnapshotHash(meta.Entry, baseline.PreviousFiles, fullHash);
             snapshotEntries.Add(new FileEntry(meta.Rel, meta.Entry.Size, meta.Entry.MTimeUtc, hash));
             snapshotTotalBytes += meta.Entry.Size;
         }
@@ -496,12 +438,15 @@ public class SnapshotService
     }
 
     private static string ResolveDeferredSnapshotHash(
-        string relativePath,
+        FileEntry currentEntry,
         Dictionary<string, FileEntry> previousFiles,
         bool fullHash)
     {
+        // A changed file cannot inherit a hash from an earlier generation.
+        // Keep the existing metadata-based change policy used by the eager path.
         return !fullHash &&
-               previousFiles.TryGetValue(relativePath, out FileEntry? previousEntry) &&
+               previousFiles.TryGetValue(currentEntry.RelPath, out FileEntry? previousEntry) &&
+               !HasFileChanged(previousEntry, currentEntry) &&
                !string.IsNullOrWhiteSpace(previousEntry.HashSha256)
             ? previousEntry.HashSha256
             : string.Empty;
@@ -627,6 +572,7 @@ public class SnapshotService
             totalBytes,
             baseline.PreviousTotalBytes);
 
+        _repo.VerifySource(project);
         int snapshotId = _repo.CreateSnapshot(project.Id, entryList.Count, totalBytes, diffSummary);
         _repo.InsertFiles(snapshotId, entryList.OrderBy(e => e.RelPath, StringComparer.OrdinalIgnoreCase));
         return snapshotId;
@@ -649,11 +595,12 @@ public class SnapshotService
             TotalBytes: totalBytes);
         LastOutcome = LastCreatedOutcome;
 
+        ProductDiagnostics.Record(DiagnosticOperation.Snapshot, DiagnosticOutcome.Completed, phase: DiagnosticPhase.Commit, quantity: totalFiles);
         _logger.Info($"[SnapshotService] Finished snapshot for '{project.Name}': " +
                      $"added={changes.Added.Count}, modified={changes.Modified.Count}, deleted={changes.Deleted.Count}, unchanged={changes.Unchanged.Count}, totalFiles={totalFiles}, totalBytes={totalBytes}");
     }
 
-    private void ApplySnapshotRetentionIfNeeded(Project project, int? maxSnapshotsToKeep)
+    internal void ApplySnapshotRetentionIfNeeded(Project project, int? maxSnapshotsToKeep)
     {
         if (!maxSnapshotsToKeep.HasValue || maxSnapshotsToKeep.Value <= 0)
             return;
@@ -853,6 +800,15 @@ public class SnapshotService
         if (files.Count == 0)
             return 0;
 
+        Snapshot? snapshot = _repo.GetSnapshotById(snapshotId);
+        if (snapshot is null || snapshot.ProjectId != project.Id)
+            throw new InvalidOperationException("The snapshot does not belong to the project.");
+        if (_repo.HasBackupForSnapshot(project.Id, snapshotId))
+        {
+            _logger.Warning("[SnapshotService] Missing hashes in a published backup cannot be established from the live source.");
+            return 0;
+        }
+
         int totalToHash = files.Count;
         long totalBytes = files.Sum(f => f.Size);
         int hashedCount = 0;
@@ -873,11 +829,28 @@ public class SnapshotService
             },
             async (entry, token) =>
             {
-                string relPath = entry.RelPath.Replace('/', Path.DirectorySeparatorChar);
-                string fullPath = Path.Combine(project.RootPath, relPath);
+                if (!BackupSafetyService.TryResolveExistingFileUnderRoot(project.RootPath, entry.RelPath, out string fullPath))
+                {
+                    _logger.Warning($"[SnapshotService] Deferred hash source is unavailable: '{entry.RelPath}'.");
+                    return;
+                }
                 try
                 {
+                    var info = new FileInfo(fullPath);
+                    long size = info.Length;
+                    DateTime writeTime = info.LastWriteTimeUtc;
+                    if (size != entry.Size || Math.Abs((writeTime - entry.MTimeUtc).TotalSeconds) >= 1.0)
+                    {
+                        _logger.Warning($"[SnapshotService] Deferred hash source changed since snapshot: '{entry.RelPath}'.");
+                        return;
+                    }
                     string hash = await _hash.Sha256Async(fullPath, token);
+                    info.Refresh();
+                    if (!info.Exists || info.Length != size || info.LastWriteTimeUtc != writeTime)
+                    {
+                        _logger.Warning($"[SnapshotService] Deferred hash source changed during hashing: '{entry.RelPath}'.");
+                        return;
+                    }
                     updates.Add((entry.RelPath, hash));
 
                     long currentBytes = Interlocked.Add(ref hashedBytes, entry.Size);
@@ -891,15 +864,14 @@ public class SnapshotService
             });
 
         ct.ThrowIfCancellationRequested();
-        _repo.UpdateFileHashes(snapshotId, updates);
-        return updates.Count;
+        return _repo.UpdateMissingFileHashesBeforeBackup(snapshotId, updates);
     }
 
     private void ApplySnapshotRetention(Project project, int maxSnapshotsToKeep)
     {
         // Load all snapshots for this project (newest first)
         var snapshots = _repo
-            .GetSnapshotsForProject(project.Name)
+            .GetSnapshotsForProject(project.Id)
             .OrderByDescending(s => s.CreatedUtc)
             .ToList();
 
@@ -935,7 +907,7 @@ public class SnapshotService
         if (toDelete.Count > 0)
         {
             _logger.Info($"[SnapshotService] Retention deleting {toDelete.Count} old snapshots for project '{project.Name}'.");
-            _repo.DeleteSnapshotsById(project.Name, toDelete);
+            _repo.DeleteSnapshotsById(project.Id, toDelete);
         }
     }
 }

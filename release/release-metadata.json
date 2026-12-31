@@ -4,12 +4,12 @@
   "activeRelease": {
     "version": "1.9.0",
     "channel": "stable",
-    "stage": "planned",
+    "stage": "candidate",
     "tag": "v1.9.0",
     "targetDate": "2027-03-26",
-    "previousVersion": "1.8.9",
+    "previousVersion": "1.8.11",
     "compatiblePredecessors": [
-      "1.8.9"
+      "1.8.11"
     ],
     "patchBaseCandidates": {
       "windows": [],
@@ -22,9 +22,9 @@
     "stableBranch": "Stable"
   },
   "currentStable": {
-    "version": "1.8.9",
-    "tag": "v1.8.9",
-    "releasedDate": "2026-09-16"
+    "version": "1.8.11",
+    "tag": "v1.8.11",
+    "releasedDate": "2026-12-10"
   },
   "platforms": [
     "Windows",

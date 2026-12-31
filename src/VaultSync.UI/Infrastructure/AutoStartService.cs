@@ -6,6 +6,7 @@ using System.Security;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using VaultSync.UI.Services;
 
 namespace VaultSync.UI.Infrastructure
 {
@@ -344,12 +345,21 @@ namespace VaultSync.UI.Infrastructure
                 return;
             }
 
-            Directory.CreateDirectory(autostartDir);
-            (string fileName, string[] args) = GetLaunchCommand();
-            if (string.IsNullOrWhiteSpace(fileName))
-                return;
+            string? image = LinuxAppImageInstallation.CurrentImage();
+            string execLine;
+            if (image is not null)
+            {
+                execLine = LinuxAppImageInstallation.DesktopExecutable(image, forAutostart: true);
+            }
+            else
+            {
+                (string fileName, string[] args) = GetLaunchCommand();
+                if (string.IsNullOrWhiteSpace(fileName) || LinuxAppImageInstallation.IsTemporary(fileName))
+                    return;
+                execLine = BuildCommandLine(fileName, args);
+            }
 
-            string execLine = BuildCommandLine(fileName, args);
+            Directory.CreateDirectory(autostartDir);
             string desktop = $"[Desktop Entry]\nType=Application\nName=VaultSync\nExec={execLine}\nX-GNOME-Autostart-enabled=true\n";
             File.WriteAllText(desktopPath, desktop);
         }

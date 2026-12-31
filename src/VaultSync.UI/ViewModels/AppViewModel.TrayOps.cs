@@ -428,7 +428,6 @@ namespace VaultSync.UI.ViewModels
             if (!Directory.Exists(fullPath))
                 return BackupFolderOpenPreparation.Failure;
 
-            string encryptedArchivePath = Path.Combine(fullPath, BackupArchiveCryptoService.EncryptedArchiveFileName);
             string projectName = _repo.GetProjectById(backup.ProjectId)?.Name ?? "backup";
 
             return new BackupFolderOpenPreparation(
@@ -437,7 +436,7 @@ namespace VaultSync.UI.ViewModels
                 ProjectId: backup.ProjectId,
                 ProjectName: projectName,
                 BackupFolder: fullPath,
-                IsEncrypted: backup.IsEncrypted || File.Exists(encryptedArchivePath));
+                IsEncrypted: backup.IsEncrypted || BackupArchiveCryptoService.FindEncryptedArchive(fullPath) is not null);
         }
 
         private sealed record BackupFolderOpenPreparation(
@@ -525,10 +524,6 @@ namespace VaultSync.UI.ViewModels
 
         private static string ExtractEncryptedBackupForOpen(string backupFolder, string password, Action<double, string, string>? progress)
         {
-            string encryptedArchivePath = Path.Combine(backupFolder, BackupArchiveCryptoService.EncryptedArchiveFileName);
-            if (!File.Exists(encryptedArchivePath))
-                throw new FileNotFoundException("Encrypted archive not found.", encryptedArchivePath);
-
             string stagingRoot = Path.Combine(Path.GetTempPath(), $"vaultsync-open-{Guid.NewGuid():N}");
             string stagingArchive = Path.Combine(stagingRoot, BackupArchiveCryptoService.PlainArchiveFileName);
             string extractDir = Path.Combine(stagingRoot, "content");
@@ -536,6 +531,7 @@ namespace VaultSync.UI.ViewModels
             try
             {
                 EncryptedOpenWorkspaceManager.RegisterOwnedWorkspace(stagingRoot);
+                PrivateDataPermissions.EnsureDirectory(stagingRoot);
                 Directory.CreateDirectory(extractDir);
                 progress?.Invoke(10, "Decrypting archive...", string.Empty);
 
@@ -543,6 +539,7 @@ namespace VaultSync.UI.ViewModels
                 progress?.Invoke(40, "Decrypting archive...", string.Empty);
 
                 using ZipArchive archive = ZipFile.OpenRead(stagingArchive);
+                SafeZipExtractor.ValidateArchiveShape(archive);
                 int totalEntries = archive.Entries.Count;
                 int processed = 0;
                 foreach (ZipArchiveEntry entry in archive.Entries)

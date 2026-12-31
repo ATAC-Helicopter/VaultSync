@@ -237,6 +237,7 @@ public sealed class SupportBundleService
                 config.Backups.UseAdvancedDestinations,
                 backupRootHint = RedactPath(config.Backups.BackupRoot),
                 config.Backups.UseCompression,
+                config.Backups.ArchiveCompression,
                 config.Backups.UseRsyncDelta,
                 config.Backups.UseIncrementalBackups,
                 config.Backups.UseFullSnapshotHash,
@@ -249,6 +250,7 @@ public sealed class SupportBundleService
                 encryption = new
                 {
                     config.Backups.Encryption.Enabled,
+                    config.Backups.Encryption.Format,
                     keyRef = RedactToken(config.Backups.Encryption.KeyRef),
                     config.Backups.Encryption.Algorithm,
                     config.Backups.Encryption.KdfProfile,

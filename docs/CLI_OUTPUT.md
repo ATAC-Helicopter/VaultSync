@@ -1,10 +1,14 @@
 # CLI structured output v1
 
+> Scope realigned 2026-10-03: this document describes the preserved **1.9.5**
+> resource CLI development cohort, not the 1.9.0 executable.
+
 Available in the 1.9 development CLI for `projects list`, `list-projects`,
 `projects show`, `snapshots create`, `snapshots list`, `snapshots show`, `snapshots diff`, `snapshots prune`, `backups list`,
 `backups show`, `backups verify`, `backups verify-all`, `backups create`,
-`recovery restore`, `mirror`/`sync`, `verify`, `doctor`, and legacy `history`/`diff`
-with explicit `--output json`. This contract does not yet apply to watch or
+`recovery restore`, `mirror`/`sync`, `verify`, `doctor`, `destinations`, and legacy `history`/`diff`
+with explicit `--output json`. `watch --dry-run` also returns a finite `watch.plan`
+result; live watcher events remain unsupported. This contract does not yet apply to
 other command results. Legacy `--json`
 retains its existing payload and casing. Do not combine the two output options.
 
@@ -41,6 +45,8 @@ vaultsync recovery restore "My project" /safe/target --backup-id 7 --include Doc
 vaultsync mirror "My project" /safe/target --db ./vault.db --dry-run --output json
 vaultsync verify "My project" /safe/target --db ./vault.db --full --output json
 vaultsync doctor --db ./vault.db --check-dest /safe/target --output json
+vaultsync watch "My project" --db ./vault.db --verify --dest /safe/target --dry-run --output json
+vaultsync destinations --output json
 ```
 
 `--filter` matches a case-insensitive project-name fragment. `--preset` matches
@@ -52,6 +58,25 @@ Results keep repository name ordering. No match is a successful empty list.
 42. IDs belong to the selected local database and must not be assumed to identify
 the same project on another machine. `externalId` is exposed separately when
 present; selection by external ID is not implemented in this slice.
+
+## Watch planning
+
+`watch --dry-run --output json` returns operation `watch.plan` and exits. Its
+data contains the local `projectId`, `dryRun`, startup/change snapshot intent,
+`mirror`, `verify`, and effective `debounceMs`. `--verify` implies mirroring and
+requires `--dest`; debounce must be positive and values below 100 use 100 ms.
+`watching`, `payloadChecked`, `destinationChecked`, `transferToolChecked`, and
+`recordedBackup` are all false. Paths and credentials are omitted. A successful
+plan establishes registration and source-directory existence, not destination
+safety/reachability, tool availability, file-transfer feasibility, or integrity.
+
+The plan reads configuration without saving defaults and opens an existing
+database read-only, without schema or journal changes. Private CLI logging still
+applies. Invalid options or missing project/source return 2, unavailable or
+unsupported repositories/configuration return 1, and cancellation returns 130.
+Errors use `invalid_options`, `project_not_found`, `source_unavailable`,
+`repository_unavailable`, `planning_failed`, or `cancelled`. Live `--output json`
+is rejected before database access; no streaming contract is implied.
 
 ## Envelope and process result
 
@@ -89,7 +114,7 @@ Error codes currently include `invalid_options`, `project_not_found`,
 `backup_unavailable`, `unsupported_backup_format`, `verification_failed`,
 `cancelled`, `destination_unavailable`, `source_unavailable`,
 `unsafe_destination`, `insufficient_space`, `backup_failed`,
-`backup_not_created`, `bulk_verification_incomplete`, `mirror_failed`, `diagnostics_failed`, `repository_unavailable`,
+`backup_not_created`, `bulk_verification_incomplete`, `mirror_failed`, `diagnostics_failed`, `config_unavailable`, `repository_unavailable`,
 and `command_failed`.
 Error messages are actionable,
 without embedding the underlying exception or connection string. Consumers
@@ -250,6 +275,19 @@ The command probes database-directory and optional destination writability with
 temporary files, so those directories can be created, but versioned mode does
 not create or migrate the database itself. Missing databases fail the repository
 check. Legacy doctor retains its existing initialization behavior.
+
+## Destination configuration inspection
+
+`destinations --output json` returns `destinations.list` with a `destinations`
+array and `count`. Each row has a one-based `position`, `alias`, `active`,
+`offsite`, `preMounted`, and `accessibilityChecked: false`. It omits paths,
+credential names, usernames, key references, passwords, and raw errors. An
+empty configuration succeeds with an empty array. Inspection reads primary or
+backup configuration without persisting defaults. A damaged configuration
+returns `config_unavailable` and exit 1 rather than presenting defaults as
+confirmed settings. Explicit `--test` is not yet supported with `--output`;
+the legacy route remains available for mount/access checks. Legacy `--json`
+now returns a valid empty array when no destinations are configured.
 
 Example selection failure:
 

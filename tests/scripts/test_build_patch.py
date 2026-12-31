@@ -17,6 +17,27 @@ spec.loader.exec_module(build_patch)
 
 
 class BuildPatchTests(unittest.TestCase):
+    def test_stable_190_requires_overlay_safe_primary_manifest_even_when_optional_bases_can_be_skipped(self):
+        with tempfile.TemporaryDirectory(dir=REPO_ROOT) as tmp:
+            root = Path(tmp)
+            payload = root / "publish"
+            payload.mkdir()
+            (payload / "VaultSync.UI").write_bytes(b"candidate")
+            reference = root / "base.json"
+            archive, manifest = root / "patch.zip", root / "patch.json"
+            args = (payload, archive, manifest, "macos", ["1.8.11"], "1.9.0")
+            with self.assertRaisesRegex(ValueError, "Primary base 1.8.11 requires"):
+                build_patch.build_patch(*args)
+            reference.write_text(json.dumps({"targetVersion": "1.8.11",
+                                             "files": [{"path": "VaultSync.UI"}, {"path": "obsolete.dll"}]}))
+            with self.assertRaisesRegex(ValueError, "Primary base 1.8.11 is not overlay-safe"):
+                build_patch.build_patch(*args, {"1.8.11": reference}, skip_incompatible_bases=True)
+            self.assertFalse(archive.exists())
+            self.assertFalse(manifest.exists())
+            reference.write_text(json.dumps({"targetVersion": "1.8.11", "files": [{"path": "VaultSync.UI"}]}))
+            build_patch.build_patch(*args, {"1.8.11": reference})
+            self.assertEqual(["1.8.11"], json.loads(manifest.read_text())["baseVersions"])
+
     def test_build_patch_writes_archive_and_manifest(self) -> None:
         with tempfile.TemporaryDirectory(dir=REPO_ROOT) as tmp:
             root = Path(tmp)

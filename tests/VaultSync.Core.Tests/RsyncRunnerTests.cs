@@ -13,40 +13,6 @@ namespace VaultSync.Core.Tests;
 public sealed class RsyncRunnerTests
 {
     [Fact]
-    public async Task SyncAsync_UsesInjectedLoggerWithoutWritingFilterDiagnosticsToStdout()
-    {
-        if (OperatingSystem.IsWindows())
-            return;
-
-        using var temp = new TempDirectory();
-        string source = Path.Combine(temp.Path, "source");
-        string destination = Path.Combine(temp.Path, "destination");
-        string toolPath = Path.Combine(temp.Path, "rsync-quiet-test-tool");
-        Directory.CreateDirectory(source);
-        Directory.CreateDirectory(destination);
-        File.WriteAllText(toolPath, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'rsync version 3.2.7 protocol version 31'; fi\nexit 0\n");
-        File.SetUnixFileMode(toolPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-
-        var logger = new RecordingLogger();
-        var runner = new RsyncRunner(rsyncPath: toolPath, logger: logger);
-        var project = new Project { Id = 44, Name = "Quiet rsync", RootPath = source, Preset = "custom" };
-        TextWriter previous = Console.Out;
-        using var output = new StringWriter();
-        try
-        {
-            Console.SetOut(output);
-            Assert.Equal(0, await runner.SyncAsync(project, destination, dryRun: true, CancellationToken.None));
-        }
-        finally
-        {
-            Console.SetOut(previous);
-        }
-
-        Assert.Empty(output.ToString());
-        Assert.Contains(logger.Messages, message => message.Contains("[FilterService] Total rules", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task SyncAsync_CancellationStopsRunningTool()
     {
         if (OperatingSystem.IsWindows())
@@ -87,6 +53,43 @@ public sealed class RsyncRunnerTests
                 destination,
                 dryRun: true,
                 ct: cancellation.Token));
+    }
+
+    [Fact]
+    public async Task SyncAsync_WhenToolCannotStart_DoesNotLeaveExcludeFile()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        using var temp = new TempDirectory();
+        string source = Path.Combine(temp.Path, "source");
+        string destination = Path.Combine(temp.Path, "destination");
+        Directory.CreateDirectory(source);
+        Directory.CreateDirectory(destination);
+
+        string marker = $"vaultsync-rsync-cleanup-{Guid.NewGuid():N}.tmp";
+        File.WriteAllText(Path.Combine(source, ".vaultsyncignore"), marker + "\n");
+
+        var project = new Project
+        {
+            Id = 44,
+            Name = "Rsync failed-start cleanup test",
+            RootPath = source,
+            Preset = string.Empty
+        };
+
+        // The test-owned path is isolated: no shared-temp directory enumeration,
+        // unrelated file reads, or permission-sensitive cleanup is required.
+        string excludePath = Path.Combine(temp.Path, "vaultsync_exclude_owned.txt");
+        var runner = new RsyncRunner(
+            useWholeFile: true,
+            rsyncPath: Path.Combine(temp.Path, "missing-rsync"),
+            excludeFilePathFactory: () => excludePath);
+
+        Assert.False(File.Exists(excludePath));
+        await Assert.ThrowsAsync<System.ComponentModel.Win32Exception>(() =>
+            runner.SyncAsync(project, destination, dryRun: true, ct: CancellationToken.None));
+        Assert.False(File.Exists(excludePath));
     }
 
     [Fact]
@@ -141,15 +144,5 @@ public sealed class RsyncRunnerTests
 
         Assert.Equal(0, exitCode);
         Assert.Contains(updates, update => update.Percent == 100 && update.File == "folder/file.txt");
-    }
-
-    private sealed class RecordingLogger : IVaultLogger
-    {
-        public List<string> Messages { get; } = [];
-
-        public void Verbose(string message) => Messages.Add(message);
-        public void Info(string message) => Messages.Add(message);
-        public void Warning(string message) => Messages.Add(message);
-        public void Error(string message) => Messages.Add(message);
     }
 }

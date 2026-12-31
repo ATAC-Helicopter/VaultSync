@@ -1,9 +1,13 @@
 # 1.9 CLI command and behavior audit
 
+> Scope realigned 2026-10-03: this document describes the preserved **1.9.5**
+> resource CLI development cohort, not the 1.9.0 executable.
+
 Implementation started 2026-09-18 under VS-1972, VS-1973, and VS-1974.
 [ROADMAP.md](../ROADMAP.md) owns scope and delivery state. This document records
 code-grounded inventory and initial design decisions; it is not a second roadmap.
-The first implementation slice is in the 1.9.0 development branch, not 1.8.9 stable.
+The first slice was developed before realignment on the 1.9.0 development line.
+Its current release owner is 1.9.5; current published stable remains 1.8.9.
 The full audit contract remains under review/integration in the draft release PR.
 
 ## Command inventory and decisions
@@ -28,7 +32,7 @@ New grouped routes reuse the same handlers rather than forwarding argument strin
 | `verify` | Keep current workflow; evolve evidence contract | Currently checks a supplied folder against the latest indexed snapshot, sample/full; must not imply whole-vault or image validation |
 | `watch` | Keep current behavior; evolve unattended lifecycle | Existing snapshot/live-sync/verification loop; explicit DB selection and drained cancellation implemented; uniform headless results remain pending |
 | `doctor` | Keep current diagnostics; evolve machine results | Isolated write probes and concurrent tool-output draining retained; opt-in v1 JSON checks and read-only repository inspection implemented; provenance/remaining unattended contract pending |
-| `destinations` | Keep existing listing/testing invocation | Future resource actions must preserve today's `--test` and `--json`; testing can involve mount/credential access |
+| `destinations` | Keep existing listing/testing invocation | Versioned read-only configuration summary lists aliases/classification without paths or credentials; legacy `--test` and `--json` remain, while versioned testing awaits a bounded private diagnostic contract |
 | `init` | Keep explicit initialization | Future profile/config selection must preserve shared CLI/desktop storage and owner-only data policy |
 | `version` | Keep existing build-identity output | Existing JSON identity retained |
 | `docs` | Add documentation entry point | Compact terminal guide plus bundled `--full`, browser `--open`, and pipe-friendly `--url` access to the full handbook |
@@ -201,8 +205,13 @@ defects; VS-1973 owns explicit store selection and VS-1974 owns unattended behav
 [BUG-19006 / #719](https://github.com/ATAC-Helicopter/VaultSync/issues/719)
 owns startup and background cycle failures, which now stop the watcher with exit 2
 after queued work drains. Mirror, verification, snapshot, and filesystem-watcher failures send
-brief guidance to stderr and details to the private log. JSON events and dry-run
-semantics remain pending under VS-1974; exit 130 reports cancellation.
+brief guidance to stderr and details to the private log. Under VS-1974,
+`watch --dry-run` now returns a finite read-only plan, optionally as `watch.plan`
+v1 JSON. It no longer writes snapshots or waits for changes. Configuration is
+read without saving defaults; destination, tools, and payloads are not probed.
+Live JSON events remain pending; exit 130 reports cancellation.
+The watcher starts observing the source before its initial snapshot and mirror,
+so edits made during that first transfer can trigger a follow-up cycle.
 
 ## Terminal identity and documentation
 

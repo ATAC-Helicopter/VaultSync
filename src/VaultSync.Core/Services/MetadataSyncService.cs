@@ -155,6 +155,7 @@ public sealed class MetadataSyncService
     private sealed class LegacyImportState
     {
         public required Dictionary<string, Project> ProjectsByName { get; init; }
+        public required HashSet<string> ReservedSlugs { get; init; }
         public required IReadOnlyDictionary<string, int> SnapshotExternalMap { get; init; }
         public required IReadOnlyDictionary<string, int> BackupExternalMap { get; init; }
         public required Dictionary<string, Backup> ExistingBackupByPath { get; init; }
@@ -270,10 +271,18 @@ public sealed class MetadataSyncService
 
             string? walTempRoot = null;
             bool copiedWalStore = false;
-            if (ShouldUseTempCopy(store.DatabasePath))
+            bool requireReadCopy = !opts.ExportMissingTombstonesOnImport;
+            if (requireReadCopy || ShouldUseTempCopy(store.DatabasePath))
             {
                 using var copyTiming = RuntimeTiming.Measure("Metadata import temp copy");
-                copiedWalStore = TryCopyStoreForRead(store.DatabasePath, out walTempRoot);
+                ObserveCheckpoint("metadata-import-read-copy");
+                copiedWalStore = TryCopyStoreForRead(
+                    store.DatabasePath,
+                    out walTempRoot,
+                    strictReadOnly: requireReadCopy,
+                    operationCheckpoint: ObserveCheckpoint);
+                if (requireReadCopy && !copiedWalStore)
+                    return MetadataSyncResult.Failure(MetadataSyncStatus.InvalidStore, "Could not copy metadata store for read-only import.");
             }
 
             if (copiedWalStore && !string.IsNullOrWhiteSpace(walTempRoot))
@@ -358,38 +367,24 @@ public sealed class MetadataSyncService
                 return MetadataSyncPreview.Failure(MetadataSyncStatus.NoStore, rootPath, store.DatabasePath, "Metadata store not found.");
             }
 
-            if (ShouldUseTempCopy(store.DatabasePath) && TryCopyStoreForRead(store.DatabasePath, out string? walTempRoot))
+            if (!TryCopyStoreForRead(
+                    store.DatabasePath,
+                    out string tempRoot,
+                    strictReadOnly: true,
+                    operationCheckpoint: ObserveCheckpoint))
             {
-                Console.WriteLine($"[MetadataSync] Preview using temp copy (SQLite sidecar detected): '{walTempRoot}'.");
-                try
-                {
-                    return PreviewImportFromStoreInternal(rootPath, new MetadataStore(walTempRoot, allowReadRecovery: true), opts);
-                }
-                finally
-                {
-                    TryDeleteTempStore(walTempRoot);
-                }
+                return MetadataSyncPreview.Failure(
+                    MetadataSyncStatus.InvalidStore, rootPath, store.DatabasePath,
+                    "Could not copy metadata store for read-only import.");
             }
 
             try
             {
-                return PreviewImportFromStoreInternal(rootPath, store, opts);
+                return PreviewImportFromStoreInternal(rootPath, new MetadataStore(tempRoot, allowReadRecovery: true), opts);
             }
-            catch (SqliteException ex) when (IsCannotOpenOrLocked(ex))
+            finally
             {
-                Console.WriteLine($"[MetadataSync] Preview failed opening store at '{store.DatabasePath}': {ex.Message}");
-                if (!TryCopyStoreForRead(store.DatabasePath, out string? tempRoot))
-                    return MetadataSyncPreview.Failure(MetadataSyncStatus.InvalidStore, rootPath, store.DatabasePath, ex.Message);
-
-                Console.WriteLine($"[MetadataSync] Preview retrying from temp copy: '{tempRoot}'.");
-                try
-                {
-                    return PreviewImportFromStoreInternal(rootPath, new MetadataStore(tempRoot, allowReadRecovery: true), opts);
-                }
-                finally
-                {
-                    TryDeleteTempStore(tempRoot);
-                }
+                TryDeleteTempStore(tempRoot);
             }
         }
         finally
@@ -593,57 +588,23 @@ public sealed class MetadataSyncService
                 continue;
             }
 
-            Project? existingByName = localProjects.FirstOrDefault(p =>
-                string.Equals(p.Name, metaProject.Name, StringComparison.OrdinalIgnoreCase));
-
-            if (existingByName != null)
-            {
-                string importedRoot = ResolveImportedProjectRoot(
-                    metaProject.RootPathHint,
-                    config.ProjectsRoot,
-                    metaProject.Name,
-                    metaProject.ExternalId);
-
-                if (string.IsNullOrWhiteSpace(existingByName.ExternalId))
-                {
-                    _repo.UpdateProjectExternalId(existingByName.Id, metaProject.ExternalId);
-                }
-
-                if (!string.IsNullOrWhiteSpace(importedRoot) &&
-                    ShouldRepairImportedProjectRoot(existingByName.RootPath, importedRoot))
-                {
-                    _repo.UpdateProjectPath(existingByName.Name, importedRoot, out _);
-                    existingByName = existingByName with { RootPath = importedRoot };
-                }
-
-                metadataConflictChanged |= ApplyImportedProjectSettings(
-                    existingByName.Id,
-                    config,
-                    metaProject,
-                    sourceKey,
-                    ResolveProjectWriterMachineId(metaProject, metaInfo),
-                    parsedSettings,
-                    pendingConflicts);
-                projectMap[metaProject.ExternalId] = existingByName.Id;
-                ObserveCheckpoint(MetadataImportProjectCheckpoint);
-                ct.ThrowIfCancellationRequested();
-                continue;
-            }
-
             if (!opts.AllowCreateProjects)
                 continue;
 
-            string projectRoot = ResolveImportedProjectRoot(
-                metaProject.RootPathHint,
-                config.ProjectsRoot,
-                metaProject.Name,
-                metaProject.ExternalId);
+            // A portable identity that has never been linked locally is history
+            // only. Never probe a foreign source hint or adopt a name match.
+            string label = metaProject.Name;
+            for (int suffix = 2; localProjects.Any(p => string.Equals(
+                BackupService.GetProjectBackupFolderName(p.Name), BackupService.GetProjectBackupFolderName(label),
+                StringComparison.OrdinalIgnoreCase)); suffix++)
+                label = $"{metaProject.Name} ({suffix})";
 
             var project = new Project
             {
                 ExternalId = metaProject.ExternalId,
-                Name = metaProject.Name,
-                RootPath = projectRoot,
+                Name = label,
+                RootPath = string.Empty,
+                IsImported = true,
                 Preset = metaProject.Preset,
                 CreatedUtc = metaProject.CreatedUtc,
                 NeedsRestore = false,
@@ -669,6 +630,7 @@ public sealed class MetadataSyncService
             };
 
             int newId = _repo.AddProject(project);
+            localProjects.Add(project with { Id = newId });
             if (parsedSettings.HasAvatarColor)
                 TryApplyProjectColor(metaProject.ExternalId, parsedSettings.AvatarColor);
             if (parsedSettings.HasAutoBackupEnabled)
@@ -860,7 +822,7 @@ public sealed class MetadataSyncService
                 if (project == null)
                     continue;
 
-                (int snapshots, _) = _repo.DeleteSnapshotsById(project.Name, [snapshot.Id]);
+                (int snapshots, _) = _repo.DeleteSnapshotsById(project.Id, [snapshot.Id]);
                 if (snapshots > 0)
                     removedSnapshotExternalIds.Add(missingExternalId);
             }
@@ -874,7 +836,11 @@ public sealed class MetadataSyncService
         MetadataSyncResult filesystemResult;
         using (RuntimeTiming.Measure("Metadata import legacy folder scan"))
         {
-            filesystemResult = ImportBackupFoldersFromDestination(rootPath, opts, config, ct);
+            var represented = metaProjects.Where(p => !string.IsNullOrEmpty(p.ExternalId) && projectMap.ContainsKey(p.ExternalId))
+                .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key, group => projectMap[group.Single().ExternalId], StringComparer.OrdinalIgnoreCase);
+            filesystemResult = ImportBackupFoldersFromDestination(rootPath, opts, config, ct, represented);
         }
         importedProjects += filesystemResult.ImportedProjects;
         importedSnapshots += filesystemResult.ImportedSnapshots;
@@ -1295,7 +1261,6 @@ public sealed class MetadataSyncService
         }
 
         var projectMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var localProjects = _repo.GetAllProjects().ToList();
         IReadOnlyDictionary<string, int> projectExternalMap = _repo.GetProjectExternalIdMap();
         foreach (KeyValuePair<string, int> pair in projectExternalMap)
         {
@@ -1323,7 +1288,6 @@ public sealed class MetadataSyncService
         PreviewProjectCounts projectCounts = CountPreviewProjects(
             metaProjects,
             projectMap,
-            localProjects,
             opts.AllowCreateProjects);
 
         IReadOnlyDictionary<string, int> snapshotExternalMap = _repo.GetSnapshotExternalIdMap();
@@ -1394,7 +1358,6 @@ public sealed class MetadataSyncService
     private static PreviewProjectCounts CountPreviewProjects(
         IEnumerable<MetaProject> projects,
         Dictionary<string, int> projectMap,
-        IReadOnlyCollection<Project> localProjects,
         bool allowCreateProjects)
     {
         int add = 0;
@@ -1404,15 +1367,7 @@ public sealed class MetadataSyncService
             if (string.IsNullOrWhiteSpace(project.ExternalId) || projectMap.ContainsKey(project.ExternalId))
                 continue;
 
-            Project? local = localProjects.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, project.Name, StringComparison.OrdinalIgnoreCase));
-            if (local is not null)
-            {
-                if (string.IsNullOrWhiteSpace(local.ExternalId))
-                    link++;
-                projectMap[project.ExternalId] = local.Id;
-            }
-            else if (allowCreateProjects)
+            if (allowCreateProjects)
             {
                 add++;
                 projectMap[project.ExternalId] = -1;
@@ -1537,7 +1492,7 @@ public sealed class MetadataSyncService
         string rootPath,
         MetadataSyncOptions opts,
         AppConfig config,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyDictionary<string, int>? represented = null)
     {
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(rootPath) || !Directory.Exists(rootPath))
@@ -1551,14 +1506,22 @@ public sealed class MetadataSyncService
             return new MetadataSyncResult(MetadataSyncStatus.Success, 0, 0, 0, 0, string.Empty);
         }
 
-        var projectsByName = _repo
-            .GetAllProjects()
-            .ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+        var registered = _repo.GetAllProjects().ToList();
+        var projectsByName = new Dictionary<string, Project>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in discovered.Select(f => f.ProjectName).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            string stableId = BuildStableExternalId("legacy-project", rootPath, name);
+            var project = registered.FirstOrDefault(p => p.ExternalId == stableId);
+            if (represented is not null && represented.TryGetValue(name, out int id))
+                project = registered.FirstOrDefault(p => p.Id == id);
+            if (project is not null) projectsByName[name] = project;
+        }
         IReadOnlyDictionary<string, int> snapshotExternalMap = _repo.GetSnapshotExternalIdMap();
         IReadOnlyDictionary<string, int> backupExternalMap = _repo.GetBackupExternalIdMap();
         var existingBackupByPath = _repo
             .GetAllProjects()
             .SelectMany(project => _repo.GetBackupsForProject(project.Id))
+            .Where(backup => SameStore(backup.DestinationPath, rootPath))
             .Select(backup => new
             {
                 Backup = backup,
@@ -1571,6 +1534,8 @@ public sealed class MetadataSyncService
         var state = new LegacyImportState
         {
             ProjectsByName = projectsByName,
+            ReservedSlugs = registered.Select(p => BackupService.GetProjectBackupFolderName(p.Name))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
             SnapshotExternalMap = snapshotExternalMap,
             BackupExternalMap = backupExternalMap,
             ExistingBackupByPath = existingBackupByPath
@@ -1629,6 +1594,12 @@ public sealed class MetadataSyncService
         backup.IsImported &&
         backup.TotalBytes <= 0;
 
+    private static bool SameStore(string destination, string root) =>
+        !string.IsNullOrWhiteSpace(destination) && Path.IsPathFullyQualified(destination) &&
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
     private Project? ResolveLegacyProject(
         IGrouping<string, LegacyBackupFolder> projectGroup,
         string rootPath,
@@ -1659,12 +1630,16 @@ public sealed class MetadataSyncService
         string externalId,
         LegacyImportState state)
     {
-        string projectRoot = ResolveImportedProjectRoot(null, config.ProjectsRoot, projectGroup.Key, externalId);
+
+        string label = projectGroup.Key;
+        for (int suffix = 2; !state.ReservedSlugs.Add(BackupService.GetProjectBackupFolderName(label)); suffix++)
+            label = $"{projectGroup.Key} ({suffix})";
         int projectId = _repo.AddProject(new Project
         {
             ExternalId = externalId,
-            Name = projectGroup.Key,
-            RootPath = projectRoot,
+            Name = label,
+            RootPath = string.Empty,
+            IsImported = true,
             Preset = "generic",
             CreatedUtc = projectGroup.Min(folder => folder.CreatedUtc),
             NeedsRestore = false
@@ -1792,9 +1767,9 @@ public sealed class MetadataSyncService
             return new MetadataSyncPreview(MetadataSyncStatus.Success, rootPath, databasePath, 0, 0, 0, 0, 0, string.Empty);
         }
 
-        var projectsByName = _repo
-            .GetAllProjects()
-            .Select(p => p.Name)
+        var externalIds = _repo.GetProjectExternalIdMap();
+        var projectsByName = discovered.Select(folder => folder.ProjectName)
+            .Where(name => externalIds.ContainsKey(BuildStableExternalId("legacy-project", rootPath, name)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (representedProjectNames is not null)
             projectsByName.UnionWith(representedProjectNames);
@@ -1803,6 +1778,7 @@ public sealed class MetadataSyncService
         var existingBackupPaths = _repo
             .GetAllProjects()
             .SelectMany(project => _repo.GetBackupsForProject(project.Id))
+            .Where(backup => SameStore(backup.DestinationPath, rootPath))
             .Select(backup => NormalizeStablePath(NormalizeBackupPathRel(backup.Path)))
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -2004,20 +1980,62 @@ public sealed class MetadataSyncService
         return ex.SqliteErrorCode == 14 || ex.SqliteErrorCode == 5;
     }
 
-    private static bool TryCopyStoreForRead(string databasePath, out string tempRoot)
+    private sealed record ReadCopyFileStamp(long Length, DateTime LastWriteTimeUtc, string Header);
+
+    private static bool TryCopyStoreForRead(
+        string databasePath,
+        out string tempRoot,
+        bool strictReadOnly = false,
+        Action<string>? operationCheckpoint = null)
     {
         tempRoot = string.Empty;
         string? workingRoot = null;
         try
         {
-            workingRoot = Path.Combine(Path.GetTempPath(), "vaultsync-meta-import", Guid.NewGuid().ToString("N"));
+            string copyParent = Path.Combine(Path.GetTempPath(), "vaultsync-meta-import");
+            string candidateRoot = Path.Combine(copyParent, Guid.NewGuid().ToString("N"));
+            if (strictReadOnly)
+            {
+                if (OperatingSystem.IsWindows())
+                    Directory.CreateDirectory(copyParent);
+                else
+                    Directory.CreateDirectory(copyParent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+                if (new DirectoryInfo(copyParent).LinkTarget is not null ||
+                    (!OperatingSystem.IsWindows() &&
+                     (File.GetUnixFileMode(copyParent) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0))
+                {
+                    throw new IOException("Metadata read-copy parent is not a protected directory.");
+                }
+                if (Directory.Exists(candidateRoot) || File.Exists(candidateRoot))
+                    throw new IOException("Metadata read-copy workspace already exists.");
+
+                if (OperatingSystem.IsWindows())
+                    Directory.CreateDirectory(candidateRoot);
+                else
+                    Directory.CreateDirectory(candidateRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+                workingRoot = candidateRoot;
+                PrivateDataPermissions.EnsureDirectory(workingRoot);
+            }
+            else
+            {
+                workingRoot = candidateRoot;
+            }
             string tempDir = Path.Combine(workingRoot, VaultSyncDirectoryName, "meta");
             Directory.CreateDirectory(tempDir);
             string destPath = Path.Combine(tempDir, Path.GetFileName(databasePath));
-            File.Copy(databasePath, destPath, overwrite: true);
-            TryCopySidecar(databasePath, destPath, "-wal");
-            TryCopySidecar(databasePath, destPath, "-shm");
-            TryCopySidecar(databasePath, destPath, "-journal");
+            if (strictReadOnly)
+            {
+                CopyStableReadStore(databasePath, destPath, operationCheckpoint);
+            }
+            else
+            {
+                File.Copy(databasePath, destPath, overwrite: true);
+                TryCopySidecar(databasePath, destPath, "-wal");
+                TryCopySidecar(databasePath, destPath, "-shm");
+                TryCopySidecar(databasePath, destPath, "-journal");
+            }
             tempRoot = workingRoot;
             return true;
         }
@@ -2027,6 +2045,87 @@ public sealed class MetadataSyncService
                 TryDeleteTempStore(workingRoot);
             tempRoot = string.Empty;
             return false;
+        }
+    }
+
+    private static void CopyStableReadStore(
+        string databasePath,
+        string destinationPath,
+        Action<string>? operationCheckpoint)
+    {
+        // SHM is a rebuildable WAL index, not transactional state. Let SQLite
+        // generate a fresh index on the private copy instead of copying live locks.
+        string[] suffixes = [string.Empty, "-wal", "-journal"];
+        var observed = suffixes.ToDictionary(suffix => suffix, suffix => ReadCopyStamp(databasePath + suffix));
+        if (observed[string.Empty] is null)
+            throw new IOException("Metadata database disappeared before copying.");
+
+        operationCheckpoint?.Invoke("metadata-import-read-copy-observed");
+        foreach (string suffix in suffixes)
+        {
+            if (observed[suffix] is not { } stamp)
+                continue;
+
+            CopyObservedBytes(databasePath + suffix, destinationPath + suffix, stamp.Length);
+            ReadCopyFileStamp? copied = ReadCopyStamp(destinationPath + suffix);
+            if (copied is null || copied.Length != stamp.Length || copied.Header != stamp.Header)
+                throw new IOException("Metadata copy did not match its observed source header.");
+        }
+
+        operationCheckpoint?.Invoke("metadata-import-read-copy-copied");
+        foreach (string suffix in suffixes)
+        {
+            if (ReadCopyStamp(databasePath + suffix) != observed[suffix])
+                throw new IOException("Metadata database or transactional sidecars changed during copying.");
+        }
+    }
+
+    private static ReadCopyFileStamp? ReadCopyStamp(string path)
+    {
+        try
+        {
+            using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            long length = source.Length;
+            DateTime lastWrite = File.GetLastWriteTimeUtc(path);
+            Span<byte> header = stackalloc byte[100];
+            int headerLength = (int)Math.Min(length, header.Length);
+            source.ReadExactly(header[..headerLength]);
+            return new ReadCopyFileStamp(length, lastWrite, Convert.ToHexString(header[..headerLength]));
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static void CopyObservedBytes(string sourcePath, string destinationPath, long observedLength)
+    {
+        using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (source.Length != observedLength)
+            throw new IOException("Metadata source length changed before copying.");
+
+        using var destination = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
+        try
+        {
+            long remaining = observedLength;
+            while (remaining > 0)
+            {
+                int read = source.Read(buffer, 0, (int)Math.Min(remaining, 81920));
+                if (read == 0)
+                    throw new EndOfStreamException("Metadata source shrank while copying.");
+
+                destination.Write(buffer, 0, read);
+                remaining -= read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 
@@ -2152,167 +2251,6 @@ public sealed class MetadataSyncService
 
         return path.StartsWith("\\\\", StringComparison.Ordinal) ||
                path.StartsWith("//", StringComparison.Ordinal);
-    }
-
-    private static string ResolveImportedProjectRoot(
-        string? rootPathHint,
-        string? projectsRoot,
-        string? projectName,
-        string? externalId)
-    {
-        if (IsAcceptableImportedProjectRoot(rootPathHint))
-            return Path.GetFullPath(rootPathHint!);
-
-        if (ProjectRootResolver.TryResolveExistingProjectRoot(
-                projectsRoot,
-                projectName,
-                rootPathHint,
-                out string mappedRoot))
-        {
-            return mappedRoot;
-        }
-
-        if (IsAcceptableProjectsRoot(projectsRoot))
-        {
-            string folderName = BuildImportedProjectFolderName(projectName, externalId);
-            return Path.Combine(Path.GetFullPath(projectsRoot!), folderName);
-        }
-
-        return PreserveImportedProjectRootHint(rootPathHint);
-    }
-
-    private static bool ShouldRepairImportedProjectRoot(string? existingRoot, string importedRoot)
-    {
-        if (string.IsNullOrWhiteSpace(existingRoot))
-            return true;
-
-        try
-        {
-            if (Directory.Exists(existingRoot))
-                return false;
-        }
-        catch (Exception ex)
-        {
-            RuntimeLog.WriteVerbose($"[MetadataSync] Existing project root could not be inspected: {ex.Message}");
-        }
-
-        return Directory.Exists(importedRoot);
-    }
-
-    private static string PreserveImportedProjectRootHint(string? rootPathHint)
-    {
-        if (string.IsNullOrWhiteSpace(rootPathHint))
-            return string.Empty;
-
-        string trimmed = rootPathHint.Trim();
-        if (string.IsNullOrWhiteSpace(trimmed))
-            return string.Empty;
-
-        if (IsVaultSyncTransientTempPath(trimmed))
-            return string.Empty;
-
-        // Preserve the original imported hint when we cannot safely map it
-        // to a local existing directory, so the path is never silently erased.
-        return trimmed;
-    }
-
-    private static bool IsAcceptableImportedProjectRoot(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path) || !IsRootedPath(path))
-            return false;
-
-        if (path.StartsWith("\\\\", StringComparison.Ordinal) ||
-            path.StartsWith("//", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        try
-        {
-            string fullPath = Path.GetFullPath(path);
-            if (IsVaultSyncTransientTempPath(fullPath))
-                return false;
-
-            return Directory.Exists(fullPath);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool IsAcceptableProjectsRoot(string? projectsRoot)
-    {
-        if (string.IsNullOrWhiteSpace(projectsRoot) || !IsRootedPath(projectsRoot))
-            return false;
-
-        try
-        {
-            string fullPath = Path.GetFullPath(projectsRoot);
-            return Directory.Exists(fullPath);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static string BuildImportedProjectFolderName(string? projectName, string? externalId)
-    {
-        string? source = string.IsNullOrWhiteSpace(projectName) ? externalId : projectName;
-        if (string.IsNullOrWhiteSpace(source))
-            return "ImportedProject";
-
-        var invalidChars = Path.GetInvalidFileNameChars().ToHashSet();
-        string cleaned = new string([.. source
-            .Trim()
-            .Select(ch => invalidChars.Contains(ch) ? '-' : ch)])
-            .Trim(' ', '.');
-
-        return string.IsNullOrWhiteSpace(cleaned)
-            ? "ImportedProject"
-            : cleaned;
-    }
-
-    private static bool IsVaultSyncTransientTempPath(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            return false;
-
-        try
-        {
-            var fullPath = Path.GetFullPath(path)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var tempRoot = Path.GetFullPath(Path.GetTempPath())
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-            var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal;
-
-            if (!fullPath.StartsWith(tempRoot + Path.DirectorySeparatorChar, comparison))
-                return false;
-
-            var relative = Path.GetRelativePath(tempRoot, fullPath);
-            if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
-                return false;
-
-            char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
-            var firstSegment = relative
-                .Split(separators, StringSplitOptions.RemoveEmptyEntries)
-                .FirstOrDefault(segment => !string.IsNullOrWhiteSpace(segment));
-
-            return firstSegment is not null &&
-                   (string.Equals(firstSegment, "vaultsync-meta-import", comparison) ||
-                    string.Equals(firstSegment, "vaultsync-meta-export", comparison) ||
-                    string.Equals(firstSegment, "vaultsync-archive-root", comparison) ||
-                    firstSegment.StartsWith("vaultsync-open-", comparison) ||
-                    firstSegment.StartsWith("vaultsync-restore-", comparison));
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private void TryExportMissingBackupTombstones(string rootPath, IReadOnlyCollection<string> missingExternalIds)

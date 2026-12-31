@@ -81,7 +81,37 @@ public static class BackupSafetyService
 
         var source = NormalizeDirectoryPath(projectRoot);
         var target = NormalizeDirectoryPath(backupRoot);
+        EnsureSeparatedRoots(source, target);
+        source = ResolveDirectoryAliases(source);
+        target = ResolveDirectoryAliases(target);
+        EnsureSeparatedRoots(source, target);
+        EnsurePhysicalSeparation(source, target, new FilesystemIdentityService());
+        if (OperatingSystem.IsLinux() && LinuxProjectMount.Overlaps(source, target, LinuxProjectMount.Read()))
+            throw new InvalidOperationException("Unsafe backup destination: overlapping mounted directories.");
+    }
 
+    internal static void EnsurePhysicalSeparation(string source, string target, IFilesystemIdentityService identity)
+    {
+        // A bind mount need not be a reparse point. Walk past missing suffixes
+        // so an alias is caught before a new backup folder is created.
+        if (Contains(source, target) || Contains(target, source))
+            throw new InvalidOperationException("Unsafe backup destination: physical project and backup directories overlap.");
+
+        bool Contains(string root, string descendant)
+        {
+            if (identity.Observe(root) is not { } expected)
+                return false;
+            for (var current = new DirectoryInfo(descendant); current != null; current = current.Parent)
+            {
+                if (identity.Observe(current.FullName) == expected)
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    private static void EnsureSeparatedRoots(string source, string target)
+    {
         if (IsSameOrChildPath(source, target))
         {
             throw new InvalidOperationException(
@@ -95,6 +125,55 @@ public static class BackupSafetyService
                 "Unsafe backup destination: the project root is inside the backup location. " +
                 "Choose a backup location outside the project tree.");
         }
+    }
+
+    private static string ResolveDirectoryAliases(string path, int linkDepth = 0)
+    {
+        if (linkDepth > 40)
+            throw new InvalidOperationException("Unsafe backup destination: too many directory links.");
+
+        string full = Path.GetFullPath(path);
+        string current = Path.GetPathRoot(full)!;
+        foreach (string component in full[current.Length..].Split(
+                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, component);
+            FileAttributes attributes;
+            try
+            {
+                attributes = File.GetAttributes(current);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                continue;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException("Unsafe backup destination: directory could not be resolved.", ex);
+            }
+
+            if ((attributes & FileAttributes.ReparsePoint) == 0)
+                continue;
+
+            try
+            {
+                string? target = new DirectoryInfo(current).LinkTarget;
+                if (target is null)
+                    throw new IOException("Directory link target could not be resolved.");
+                current = ResolveDirectoryAliases(
+                    Path.IsPathRooted(target) ? target : Path.Combine(Path.GetDirectoryName(current)!, target),
+                    linkDepth + 1);
+                if (!Directory.Exists(current))
+                    throw new IOException("Directory link target is not accessible.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException("Unsafe backup destination: directory link could not be resolved.", ex);
+            }
+        }
+
+        return current;
     }
 
     public static bool IsReservedPath(string projectRoot, string fullPath)
@@ -213,10 +292,15 @@ public static class BackupSafetyService
                          StringSplitOptions.RemoveEmptyEntries))
             {
                 current = Path.Combine(current, component);
-                if (!File.Exists(current) && !Directory.Exists(current))
+                try
+                {
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                        return false;
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
                     break;
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                    return false;
+                }
             }
 
             fullPath = candidate;

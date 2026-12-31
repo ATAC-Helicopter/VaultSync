@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "repository": "ATAC-Helicopter/VaultSync",
   "latestStable": {
-    "version": "1.8.9",
-    "tag": "v1.8.9",
-    "releasedDate": "2026-09-16"
+    "version": "1.8.11",
+    "tag": "v1.8.11",
+    "releasedDate": "2026-12-10"
   },
   "nextRelease": {
     "version": "1.9.0",
     "targetDate": "2027-03-26",
-    "stage": "planned"
+    "stage": "candidate"
   },
   "platforms": [
     "Windows",
