@@ -1,0 +1,300 @@
+from __future__ import annotations
+
+import contextlib
+import csv
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = Path.cwd().resolve()
+EVIDENCE = ROOT / "evidence"
+MEDIA = ROOT / "media/recovery.raw"
+SECTORS = 512
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+MARKER = "VAULTSYNC-LINUX-FIXTURE-23A8386B"
+DRIVERS = "/usr/share/OVMF"
+
+
+def run(*args: str, **kwargs):
+    return subprocess.run(args, check=True, **kwargs)
+
+
+def sha(path: Path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+class Guest:
+    def __init__(self, name, drives, *, boot_order="c"):
+        self.name = name
+        self.qmp = ROOT / (name + ".sock")
+        self.serial = EVIDENCE / (name + ".serial")
+        self.ppm = ROOT / (name + ".ppm")
+        vars_path = ROOT / (name + ".vars")
+        shutil.copyfile(f"{DRIVERS}/OVMF_VARS_4M.fd", vars_path)
+        accelerator = "kvm:tcg"
+        self.command = ["qemu-system-x86_64", "-machine", f"q35,accel={accelerator}",
+            "-m", "3072", "-smp", "2", "-no-reboot", "-nic", "none", "-display", "none", "-vga", "std",
+            "-device", "qemu-xhci", "-device", "usb-tablet",
+            "-drive", f"if=pflash,format=raw,readonly=on,file={DRIVERS}/OVMF_CODE_4M.fd",
+            "-drive", f"if=pflash,format=raw,file={vars_path}",
+            "-boot", f"order={boot_order}",
+            "-qmp", f"unix:{self.qmp},server=on,wait=off",
+            "-serial", f"file:{self.serial}", *drives]
+
+    def __enter__(self):
+        log = (EVIDENCE / f"{self.name}.qemu.log").open("xb")
+        try:
+            self.process = subprocess.Popen(self.command, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        finally:
+            log.close()
+        end = time.monotonic() + 12
+        while time.monotonic() < end:
+            if self.qmp.exists():
+                return self
+            if self.process.poll() is not None:
+                break
+            time.sleep(.3)
+        self.__exit__(None, None, None)
+        raise RuntimeError(f"QEMU did not open its private control socket: {self.name}")
+
+    def __exit__(self, *_):
+        if self.process.poll() is not None:
+            return
+        with contextlib.suppress(OSError, RuntimeError):
+            self.rpc("quit")
+        try:
+            self.process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            self.process.terminate()
+            self.process.wait(timeout=12)
+
+    def rpc(self, command, arguments=None):
+        with socket.socket(socket.AF_UNIX) as conn:
+            conn.settimeout(5)
+            conn.connect(str(self.qmp))
+            with conn.makefile("rwb") as stream:
+                json.loads(stream.readline())
+                def send(name, values):
+                    data = {"execute": name}
+                    if values:
+                        data["arguments"] = values
+                    stream.write(json.dumps(data).encode() + b"\n")
+                    stream.flush()
+                    while line := stream.readline():
+                        response = json.loads(line)
+                        if "return" in response:
+                            return response["return"]
+                        if "error" in response:
+                            raise RuntimeError(response["error"])
+                    raise RuntimeError("QMP disconnected without responding")
+                send("qmp_capabilities", None)
+                return send(command, arguments)
+
+    def key(self, *codes):
+        self.rpc("send-key", {"keys": [{"type":"qcode","data":code} for code in codes], "hold-time": 65})
+        time.sleep(.085)
+
+    def type(self, command):
+        for char in command:
+            self.key({" ":"spc","-":"minus"}.get(char, char))
+        self.key("ret")
+
+    def words(self):
+        self.rpc("screendump", {"filename": str(self.ppm)})
+        report = subprocess.check_output(["tesseract", str(self.ppm), "stdout", "--psm", "11", "tsv"], stderr=subprocess.DEVNULL, text=True)
+        rows = [row for row in csv.DictReader(report.splitlines(), delimiter="\t") if row["text"].strip()]
+        return rows
+
+    def wait_screen(self, label, phrase, seconds=80, console=False):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if self.process.poll() is not None:
+                raise RuntimeError(f"{self.name} exited while waiting for {label}")
+            if console:
+                self.rpc("screendump", {"filename": str(self.ppm)})
+                data = subprocess.check_output(["tesseract", str(self.ppm), "stdout", "--psm", "6"], stderr=subprocess.DEVNULL, text=True)
+            else:
+                words = self.words()
+                data = " ".join(row["text"] for row in words)
+            (EVIDENCE / f"{self.name}-{label}.txt").write_text(data)
+            if re.search(phrase, data, re.IGNORECASE):
+                shutil.copyfile(self.ppm, EVIDENCE / f"{self.name}-{label}.ppm")
+                print(f"{self.name} {label}: {data[-220:].strip()}", flush=True)
+                return data
+            time.sleep(2)
+        shutil.copyfile(self.ppm, EVIDENCE / f"{self.name}-{label}.ppm")
+        raise RuntimeError(f"{self.name} did not show {label}")
+
+    def click(self, text):
+        words = self.words()
+        wanted = text.lower().split()
+        found = None
+        for idx in range(len(words) - len(wanted) + 1):
+            section = words[idx:idx + len(wanted)]
+            if [row["text"].lower().strip(".,") for row in section] == wanted:
+                left = int(section[0]["left"])
+                right = int(section[-1]["left"]) + int(section[-1]["width"])
+                top = int(section[0]["top"])
+                found = ((left + right) // 2, top + int(section[0]["height"]) // 2)
+                break
+        if found is None:
+            raise RuntimeError(f"Could not locate '{text}' in {self.name}")
+        with self.ppm.open("rb") as image:
+            assert image.readline().strip() == b"P6"
+            width, height = map(int, image.readline().split())
+        x, y = found
+        events = [{"type":"abs","data":{"axis":axis,"value":round(pixel * 32767 / size)}}
+                  for axis,pixel,size in (("x",x,width),("y",y,height))]
+        self.rpc("input-send-event", {"events": events})
+        for state in (True, False):
+            self.rpc("input-send-event", {"events":[{"type":"btn","data":{"button":"left","down":state}}]})
+            time.sleep(.07)
+        time.sleep(.5)
+
+    def wait_serial(self, needle, seconds, poweroff=False):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            found = self.serial.is_file() and needle in self.serial.read_text(errors="replace")
+            if found and (not poweroff or self.process.poll() == 0):
+                return
+            if self.process.poll() is not None:
+                break
+            time.sleep(1)
+        raise RuntimeError(f"{self.name} did not report {needle}")
+
+    def shutdown(self):
+        if self.process.poll() is None:
+            self.rpc("system_powerdown")
+        if self.process.wait(timeout=60) != 0:
+            raise RuntimeError(f"{self.name} did not shut down cleanly")
+
+
+def virtio(path, *, fmt="raw", readonly=False, serial=None):
+    if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(ROOT):
+        raise ValueError(f"Refusing disk input outside the disposable regular-file workspace: {path}")
+    value = f"file={path},format={fmt},if=virtio"
+    if readonly:
+        value += ",readonly=on"
+    else:
+        value += ",discard=unmap,detect-zeroes=unmap"
+    if serial:
+        value += f",serial={serial}"
+    return ["-drive", value]
+
+
+def format_volume(path, capacity, uuid, mode, gid):
+    if path.exists() or path.is_symlink() or not re.fullmatch(UUID, uuid):
+        raise ValueError("Refusing to format existing media or unknown fixture")
+    with path.open("xb") as stream:
+        stream.truncate(capacity)
+    run("mkfs.ext4", "-q", "-F", "-m", "0", "-U", uuid, "-E", f"root_owner=0:{gid}", str(path))
+    run("debugfs", "-w", "-R", f"set_inode_field <2> mode 0{mode}", str(path), stdout=subprocess.DEVNULL)
+
+
+def menu(guest, restore=False):
+    guest.wait_screen("menu", r"create disk image.*restore disk image", 130)
+    if restore:
+        guest.key("down")
+    guest.key("ret")
+
+
+def challenge(guest, source, desc):
+    text = guest.wait_screen(desc, rf"type exactly\s+{source}\s+{UUID}", 120, console=True)
+    code = re.search(rf"type exactly\s+({source}\s+{UUID})", text, re.I)[1]
+    guest.type(" ".join(code.lower().split()))
+
+
+def prepare_linux():
+    base = ROOT / "debian.qcow2"
+    seed = ROOT / "seed.iso"
+    config = ROOT / "nocloud.yml"
+    config.write_text("""#cloud-config
+write_files:
+  - path: /etc/vaultsync-fixture
+    permissions: '0444'
+    content: VAULTSYNC-LINUX-FIXTURE-23A8386B
+  - path: /etc/systemd/system/vaultsync-fixture.service
+    content: |
+      [Unit]
+      Description=Disposable recovery QA marker
+      After=local-fs.target
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh -c 'cat /etc/vaultsync-fixture > /dev/ttyS0; echo > /dev/ttyS0'
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now vaultsync-fixture.service
+  - touch /etc/cloud/cloud-init.disabled
+power_state:
+  mode: poweroff
+  timeout: 30
+  condition: true
+""")
+    meta = ROOT / "metadata.yml"
+    meta.write_text("instance-id: vaultsync-recovery-23a8386b\nlocal-hostname: vaultsync-recovery-fixture\n")
+    run("cloud-localds", str(seed), str(config), str(meta))
+    run("cp", "--reflink=auto", str(base), "provisioned.qcow2")
+    with Guest("linux-source", virtio(ROOT / "provisioned.qcow2", fmt="qcow2") + ["-drive", f"file={seed},media=cdrom,readonly=on,format=raw"]) as guest:
+        guest.wait_serial(MARKER, 280, poweroff=True)
+    source = ROOT / "source.raw"
+    run("qemu-img", "convert", "-O", "raw", "provisioned.qcow2", str(source))
+    run("sgdisk", "--verify", str(source))
+    return source
+
+
+def linux_loop():
+    source = prepare_linux()
+    size = source.stat().st_size
+    assert 1 << 30 <= size <= 8 << 30 and size % SECTORS == 0
+    original = sha(source)
+    scratch, exported, target = (ROOT / name for name in ("scratch.raw", "export.raw", "target.raw"))
+    for file, label, mode, gid in ((scratch, "scratch", "40700", 0), (exported, "export", "40750", 60999)):
+        uuid = (ROOT / f"media-evidence/{label}-uuid").read_text().strip()
+        format_volume(file, size + (2 << 30), uuid, mode, gid)
+    with target.open("xb") as stream:
+        stream.truncate(size)
+    common = virtio(MEDIA, readonly=True) + virtio(scratch) + virtio(exported)
+    with Guest("capture", common + virtio(source, readonly=True, serial="VS-LINUX-SOURCE")) as guest:
+        menu(guest)
+        challenge(guest, "vdd", "capture-challenge")
+        guest.wait_screen("stored-copy", r"Copy verified and available", 480, console=True)
+        guest.shutdown()
+    assert sha(source) == original
+    with Guest("restore", common + virtio(target, serial="VS-LINUX-TARGET")) as guest:
+        menu(guest, restore=True)
+        guest.wait_screen("images", r"Image .*bytes", 120)
+        guest.click("Image")
+        guest.click("Continue")
+        guest.wait_screen("target", r"Choose destination disk", 380)
+        guest.click("vdd")
+        guest.click("Continue")
+        guest.wait_screen("review", r"Acknowledge review", 60)
+        guest.click("Acknowledge review")
+        guest.wait_screen("physical", r"Waiting for physical confirmation", 30)
+        guest.key("ctrl", "alt", "f1")
+        challenge(guest, "vdd", "overwrite-challenge")
+        guest.key("ctrl", "alt", "f2")
+        guest.wait_screen("written", r"disk was written and read back", 480)
+        guest.click("Close")
+        guest.shutdown()
+    run("qemu-img", "compare", "-f", "raw", "-F", "raw", str(source), str(target))
+    with Guest("linux-restored-target-only", virtio(target)) as guest:
+        guest.wait_serial(MARKER, 240)
+        guest.shutdown()
+    receipt = {"profile": "uefi-gpt-ext4-512", "sourceCommit": "23a8386b5d1fb3a7b78544d6302716206a1c03ac",
+        "mediaSha256": sha(MEDIA), "initialDiskSha256": original, "targetByteCount": size,
+        "targetOnlyColdBootMarker": MARKER, "restoredBytesComparedBeforeBoot": True}
+    (EVIDENCE / "release-recovery-linux-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    linux_loop()
