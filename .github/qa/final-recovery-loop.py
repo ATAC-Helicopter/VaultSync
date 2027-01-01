@@ -33,7 +33,7 @@ def sha(path: Path):
 
 
 class Guest:
-    def __init__(self, name, drives, *, boot_order="c"):
+    def __init__(self, name, drives, *, boot_order="c", video="std"):
         self.name = name
         self.qmp = ROOT / (name + ".sock")
         self.serial = EVIDENCE / (name + ".serial")
@@ -42,7 +42,7 @@ class Guest:
         shutil.copyfile(f"{DRIVERS}/OVMF_VARS_4M.fd", vars_path)
         accelerator = "kvm:tcg"
         self.command = ["qemu-system-x86_64", "-machine", f"q35,accel={accelerator}",
-            "-m", "3072", "-smp", "2", "-no-reboot", "-nic", "none", "-display", "none", "-vga", "std",
+            "-m", "3072", "-smp", "2", "-no-reboot", "-nic", "none", "-display", "none", "-vga", video,
             "-device", "qemu-xhci", "-device", "usb-tablet",
             "-drive", f"if=pflash,format=raw,readonly=on,file={DRIVERS}/OVMF_CODE_4M.fd",
             "-drive", f"if=pflash,format=raw,file={vars_path}",
