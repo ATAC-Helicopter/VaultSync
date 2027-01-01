@@ -1302,6 +1302,7 @@ no support profile is promoted.
 - [ ] `BUG-19058` `P2` Restore tray icon registration on Windows and Linux. Issue #886.
 - [ ] `BUG-19062` `P2` Investigate tray idle CPU and memory on Linux. Issue #938.
     - Stop hidden destination animations, defer desktop pages until first use and reduce diagnostic wakeups in the tray. Verify the remaining reported CPU and memory behavior on the installed Wayland AppImage.
+- [ ] `BUG-19064` `P0` Wait for kernel graphics initialization before opening offline restoration. Issue #948.
 - [ ] `BUG-19063` `P1` Prevent exclusion matching timeouts during snapshot scans. Issue #943.
     - Preserve existing ignore matching semantics and qualify the fix through snapshot creation on the release candidate.
 - [ ] `BUG-19055` `P1` Verify stored ZIP payloads against their own snapshot after backup. Issue #876.

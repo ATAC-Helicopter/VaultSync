@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -7,6 +8,7 @@
 #include <string.h>
 #include <sys/random.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -16,10 +18,45 @@
 #endif
 
 #define ROOT "/run/vaultsync-recovery-display"
+/* Linux primary DRM nodes use major 226 and minors below 64. */
+#define DRM_DEVICE_MAJOR 226
+#define DRM_PRIMARY_MINOR_LIMIT 64
 static volatile sig_atomic_t stopping;
 static void stop(int signal) { (void)signal; stopping = 1; }
 static int same(const struct stat *a, const struct stat *b)
 { return a->st_dev == b->st_dev && a->st_ino == b->st_ino && a->st_mode == b->st_mode && a->st_uid == b->st_uid && a->st_gid == b->st_gid; }
+
+static int has_display_device(void)
+{
+    int fd = open("/dev/dri", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return 0;
+    DIR *directory = fdopendir(fd);
+    if (directory == NULL) { close(fd); return 0; }
+    struct dirent *entry;
+    int available = 0;
+    while ((entry = readdir(directory)) != NULL) {
+        struct stat device;
+        if (strncmp(entry->d_name, "card", 4) == 0 &&
+            fstatat(fd, entry->d_name, &device, AT_SYMLINK_NOFOLLOW) == 0 &&
+            S_ISCHR(device.st_mode) && major(device.st_rdev) == DRM_DEVICE_MAJOR &&
+            minor(device.st_rdev) < DRM_PRIMARY_MINOR_LIMIT) {
+            available = 1;
+            break;
+        }
+    }
+    closedir(directory);
+    return available;
+}
+
+static int wait_for_display_device(void)
+{
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        if (has_display_device()) return 0;
+        const struct timespec pause = { .tv_sec = 0, .tv_nsec = 100000000 };
+        (void)nanosleep(&pause, NULL);
+    }
+    return 74;
+}
 
 /* Fixed boot-service role. Never adopts an existing runtime or deletes Xorg's
    global socket/lock. Only owned inode-checked entries are eligible for cleanup. */
@@ -29,7 +66,9 @@ int main(int argc, char **argv)
         printf("{\"schemaVersion\":1,\"role\":\"recovery-display-launch-v1\",\"runtimeIdentifier\":\"linux-x64\",\"sourceCommit\":\"%s\"}", SOURCE_COMMIT);
         return 0;
     }
-    if (argc != 1 || getuid() != 0 || geteuid() != 0 || getgid() != 0 || getegid() != 0 || getppid() != 1) return 77;
+    if (getuid() != 0 || geteuid() != 0 || getgid() != 0 || getegid() != 0 || getppid() != 1) return 77;
+    if (argc == 2 && strcmp(argv[1], "--wait-for-display-device") == 0) return wait_for_display_device();
+    if (argc != 1) return 77;
     umask(0077);
     if (mkdir(ROOT, 0710) != 0) return 77;
     int root = open(ROOT, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
