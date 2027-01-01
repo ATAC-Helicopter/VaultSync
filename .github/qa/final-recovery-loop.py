@@ -131,6 +131,11 @@ class Guest:
                 shutil.copyfile(self.ppm, EVIDENCE / f"{self.name}-{label}.ppm")
                 print(f"{self.name} {label}: {data[-220:].strip()}", flush=True)
                 return data
+            if label in {"stored-copy", "written"} and self.serial.is_file():
+                serial = self.serial.read_text(errors="replace")
+                if re.search(r"VSREC1\|1\|19\|[1-9]", serial):
+                    shutil.copyfile(self.ppm, EVIDENCE / f"{self.name}-{label}.ppm")
+                    raise RuntimeError(f"{self.name} reported recovery-host failure; see the guest serial receipt")
             time.sleep(2)
         shutil.copyfile(self.ppm, EVIDENCE / f"{self.name}-{label}.ppm")
         raise RuntimeError(f"{self.name} did not show {label}")
@@ -201,6 +206,14 @@ def format_volume(path, capacity, uuid, mode, gid):
         stream.truncate(capacity)
     run("mkfs.ext4", "-q", "-F", "-m", "0", "-U", uuid, "-E", f"root_owner=0:{gid}", str(path))
     run("debugfs", "-w", "-R", f"set_inode_field <2> mode 0{mode}", str(path), stdout=subprocess.DEVNULL)
+    if path.name == "scratch.raw":
+        # The installed capture role requires a preprovisioned root:root 0700 parent.
+        for command in ("mkdir /captures", "set_inode_field /captures mode 040700",
+                        "set_inode_field /captures uid 0", "set_inode_field /captures gid 0"):
+            run("debugfs", "-w", "-R", command, str(path), stdout=subprocess.DEVNULL)
+        receipt = subprocess.check_output(["debugfs", "-R", "stat /captures", str(path)],
+                                          stderr=subprocess.DEVNULL, text=True)
+        assert "Mode:  0700" in receipt and re.search(r"User:\s+0\s+Group:\s+0", receipt)
 
 
 def menu(guest, restore=False):
