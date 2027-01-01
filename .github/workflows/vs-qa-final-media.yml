@@ -68,7 +68,10 @@ jobs:
               "-DSOURCE_COMMIT=\"$QA_SOURCE\"" "src/VaultSync.RecoveryHost/Native/$role-launch.c" \
               -Wl,-z,relro,-z,now -o "$qa/inputs/recovery-$role-launch"
           done
-          stage=(--host-dir "$qa/RecoveryHost" --controller-dir "$qa/RecoveryController" --reader-dir "$qa/DiskWorker" \
+          mkdir "$qa/reader-stage"
+          cp "$qa/RecoveryHost/VaultSync.Core.dll" "$qa/reader-stage/"
+          python3 scripts/stage_disk_worker.py --worker-dir "$qa/DiskWorker" --app-dir "$qa/reader-stage" --source-commit "$QA_SOURCE"
+          stage=(--host-dir "$qa/RecoveryHost" --controller-dir "$qa/RecoveryController" --reader-dir "$qa/reader-stage/DiskWorker" \
             --launcher "$qa/inputs/recovery-controller-launch" --systemd "$qa/inputs/systemd" \
             --source-commit "$QA_SOURCE" --console-culture en)
           python3 scripts/stage_recovery_host.py "${stage[@]}" --controller-mode capture --output "$qa/installation"
