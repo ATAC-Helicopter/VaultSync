@@ -49,6 +49,8 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 ### Fixed
 
+- [BUG-19065] Allow large offline disk images enough time for the isolated verification pass.
+- [BUG-19064] Wait for the recovery display device before opening the offline restore wizard.
 - [BUG-19058] Register the tray icon with the desktop so VaultSync remains accessible when its window is closed.
 - [BUG-19063] Keep snapshots running when exclusion rules with multiple wildcards are expensive to match.
 - [BUG-18168] Return a single JSON document from `prune --json`, including for empty snapshot histories.

@@ -11,6 +11,18 @@ internal sealed record DiskImageInspectionObservation(DiskImageRawProfileVerific
 internal static class DiskImageInspectionProtocol
 {
     internal const int RequestBytes=48,ReadBytes=40,ResultBytes=152,ChunkBytes=128*1024;
+
+    internal static TimeSpan ImageInspectionLimit(long payloadLength)
+    {
+        if (payloadLength < 0 || (ulong)payloadLength > DiskImageRawProfileVerificationService.MaximumCapacity)
+            throw new ArgumentOutOfRangeException(nameof(payloadLength));
+        // Budget for sustained reads through the broker, with time for startup and
+        // metadata. Keep the existing small-image floor and a finite absolute cap.
+        const long bytesPerSecond = 16 * 1024 * 1024;
+        long seconds = 30 + (payloadLength + bytesPerSecond - 1) / bytesPerSecond;
+        return TimeSpan.FromSeconds(Math.Clamp(seconds, 120, 24 * 60 * 60));
+    }
+
     internal static byte[] Request(Guid operation,long metadata,long payload)
     {
         if(operation==Guid.Empty || metadata<0 || metadata>DiskImageRawProfileVerificationService.MaximumMetadataBytes ||

@@ -18,6 +18,65 @@ public sealed class DiskImageInspectionTests
         Guid.Parse(new string('1',32)),Guid.Parse(new string('2',32)),1,new string('a',64),65536,512,512,new string('b',64));
 
     private const string Status="Uid:\t65534\t65534\t65534\t65534\nGid:\t65534\t65534\t65534\t65534\nCapInh:\t0\nCapPrm:\t0\nCapEff:\t0\nCapAmb:\t0\nNoNewPrivs:\t1\nSeccomp:\t2\n";
+    [Theory]
+    [InlineData(0L, 120)]
+    [InlineData(3L << 30, 222)]
+    [InlineData(36L << 30, 2334)]
+    [InlineData(8L << 40, 86400)]
+    public void ValidatedImageLengthSetsBoundedInspectionTime(long length, int seconds)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(seconds), DiskImageInspectionProtocol.ImageInspectionLimit(length));
+    }
+
+    [Theory]
+    [InlineData(-1L)]
+    [InlineData((8L << 40) + 1)]
+    public void InvalidImageLengthsCannotSetInspectionTime(long length)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => DiskImageInspectionProtocol.ImageInspectionLimit(length));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WorkerValidatesTheCompleteRequestBeforeSelectingItsInspection(bool gpt)
+    {
+        const long capacity = 36L << 30;
+        byte[] request = gpt ? DiskGptInspectionProtocol.Request(Operation, capacity, 512)
+            : DiskImageInspectionProtocol.Request(Operation, 1024, capacity);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        using var input = new MemoryStream(request, writable: false);
+        var result = await DiskImageInspectionWorkerService.ReadRequestAsync(input, deadline);
+        Assert.Equal(request, result.Request);
+        Assert.Equal(gpt, result.Gpt);
+
+        request[8] ^= 0xff;
+        input.Position = 0;
+        await Assert.ThrowsAsync<InvalidDataException>(() => DiskImageInspectionWorkerService.ReadRequestAsync(input, deadline));
+    }
+
+    [Fact]
+    public async Task DefaultInspectionBudgetStillRequiresAnAdmittedWorker()
+    {
+        if (!LinuxInventoryWorkerPeerChannel.Supported) return;
+        var directory = Directory.CreateTempSubdirectory("vaultsync-inspection-");
+        try
+        {
+            string worker = Path.Combine(directory.FullName, "VaultSync.DiskWorker");
+            await File.WriteAllTextAsync(worker, "not an admitted worker");
+            using var metadata = new MemoryStream(new byte[64], writable: false);
+            using var payload = new MemoryStream(new byte[512], writable: false);
+
+            var result = await DiskImageInspectionWorkerClient.InspectAsync(metadata, payload, worker, timeout: null);
+
+            Assert.Equal(DiskImageInspectionWorkerOutcome.Unavailable, result.Outcome);
+            Assert.Null(result.Observation);
+            Assert.Equal(0, metadata.Position);
+            Assert.Equal(0, payload.Position);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Fact]
     public void MemoryBudgetsIncludeExistingRuntimeReservationsWithoutUnboundedGrowth()
     {
