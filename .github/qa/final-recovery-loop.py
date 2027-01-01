@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import shutil
 import socket
 import subprocess
@@ -18,6 +19,7 @@ MEDIA = ROOT / "media/recovery.raw"
 SECTORS = 512
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 MARKER = "VAULTSYNC-LINUX-FIXTURE-23A8386B"
+console_rows = runpy.run_path(str(Path(__file__).with_name("vt-console-qa.py")))["console_rows"]
 DRIVERS = "/usr/share/OVMF"
 
 
@@ -120,7 +122,7 @@ class Guest:
                 raise RuntimeError(f"{self.name} exited while waiting for {label}")
             if console:
                 self.rpc("screendump", {"filename": str(self.ppm)})
-                data = subprocess.check_output(["tesseract", str(self.ppm), "stdout", "--psm", "6"], stderr=subprocess.DEVNULL, text=True)
+                data = "\n".join(console_rows(self.ppm, ROOT / "linux-font-8x16.c"))
             else:
                 words = self.words()
                 data = " ".join(row["text"] for row in words)
@@ -180,14 +182,16 @@ class Guest:
 def virtio(path, *, fmt="raw", readonly=False, serial=None):
     if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(ROOT):
         raise ValueError(f"Refusing disk input outside the disposable regular-file workspace: {path}")
-    value = f"file={path},format={fmt},if=virtio"
+    identifier = re.sub(r"[^a-zA-Z0-9]", "", path.stem)
+    value = f"file={path},format={fmt},if=none,id={identifier}"
+    device = f"virtio-blk-pci,drive={identifier}"
     if readonly:
         value += ",readonly=on"
     else:
         value += ",discard=unmap,detect-zeroes=unmap"
     if serial:
-        value += f",serial={serial}"
-    return ["-drive", value]
+        device += f",serial={serial}"
+    return ["-drive", value, "-device", device]
 
 
 def format_volume(path, capacity, uuid, mode, gid):

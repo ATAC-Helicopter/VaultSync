@@ -37,6 +37,8 @@ jobs:
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi
           cd "$qa"
+          curl --retry 2 --fail --location --max-time 60 https://raw.githubusercontent.com/torvalds/linux/v6.12/lib/fonts/font_8x16.c -o linux-font-8x16.c
+          printf '%s\n' '786c901bd04e74ad7c81627146df2384622e874cea4b3bb76c2e4b35be4af2e6  linux-font-8x16.c' | sha256sum -c -
           curl --retry 2 --fail --location --max-time 720 -o windows-evaluation.iso \
             'https://software-download.microsoft.com/download/db/444969d5-f34g-4e03-ac9d-1f9786c69161/19044.1288.211006-0501.21h2_release_svc_refresh_CLIENT_LTSC_EVAL_x64FRE_en-us.iso'
           printf '%s\n' 'e4ab2e3535be5748252a8d5d57539a6e59be8d6726345ee10e7afd2cb89fefb5  windows-evaluation.iso' | sha256sum -c -
