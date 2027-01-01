@@ -1,0 +1,85 @@
+name: 1.9.0 Windows cold-boot recovery loop
+
+on:
+  push:
+    branches: [qa/1.9.0-windows-boot-23a8386b]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    if: github.repository == 'ATAC-Helicopter/VaultSync'
+    name: Windows LTSC x64 offline capture, graphical restore and target-only boot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      QA_SOURCE: 23a8386b5d1fb3a7b78544d6302716206a1c03ac
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare a disposable Windows LTSC evaluation guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          git merge-base --is-ancestor "$QA_SOURCE" HEAD
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf zstd tesseract-ocr genisoimage gdisk e2fsprogs acl
+          qa="$RUNNER_TEMP/vaultsync-windows-boot"
+          mkdir -m 700 "$qa" "$qa/evidence"
+          available="$(df --output=avail -B1 "$qa" | tail -1)"
+          test "$available" -ge "$((74 * 1024 * 1024 * 1024))"
+          if test -c /dev/kvm && ! test -w /dev/kvm; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          cd "$qa"
+          curl --retry 2 --fail --location --max-time 720 -o windows-evaluation.iso \
+            'https://software-download.microsoft.com/download/db/444969d5-f34g-4e03-ac9d-1f9786c69161/19044.1288.211006-0501.21h2_release_svc_refresh_CLIENT_LTSC_EVAL_x64FRE_en-us.iso'
+          printf '%s\n' 'e4ab2e3535be5748252a8d5d57539a6e59be8d6726345ee10e7afd2cb89fefb5  windows-evaluation.iso' | sha256sum -c -
+          python3 "$GITHUB_WORKSPACE/.github/qa/final-windows-loop.py" prepare
+          rm -f -- windows-evaluation.iso windows-provision.qcow2 answer.iso
+      - name: Acquire the source-bound medium and check its digest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/vaultsync-windows-boot"
+          for attempt in {1..36}; do
+            row="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow vs-qa-final-media.yml --branch qa/1.9.0-boot-media-23a8386b --limit 1 --json databaseId,status,conclusion --jq '.[0]|[.databaseId,.status,.conclusion]|@tsv')"
+            read -r run status conclusion <<< "$row"
+            if test "$status" = completed; then
+              if test "$conclusion" != success; then
+                echo "Current final-media QA run did not pass: $run" >&2
+                exit 1
+              fi
+              break
+            fi
+            sleep 20
+          done
+          test "$status" = completed && test "$conclusion" = success
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n final-recovery-media-23a8386b -D media
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n final-recovery-media-23a8386b-evidence -D media-evidence
+          test "$(cat media-evidence/source.txt)" = "$QA_SOURCE"
+          (
+            cd media
+            zstd -d --sparse --no-progress recovery.raw.zst -o recovery.raw
+            sha256sum -c ../media-evidence/media.sha256
+          )
+          printf '%s\n' "$run" > evidence/media-run.txt
+      - name: Capture, restore and cold-boot the restored Windows target
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/vaultsync-windows-boot"
+          python3 "$GITHUB_WORKSPACE/.github/qa/final-windows-loop.py"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: 1.9.0-windows-recovery-loop
+          path: ${{ runner.temp }}/vaultsync-windows-boot/evidence
+          if-no-files-found: warn

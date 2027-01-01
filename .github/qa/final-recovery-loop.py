@@ -31,13 +31,14 @@ def sha(path: Path):
 
 
 class Guest:
-    def __init__(self, name, drives, *, boot_order="c"):
+    def __init__(self, name, drives, *, boot_order="c", firmware=None):
         self.name = name
         self.qmp = ROOT / (name + ".sock")
         self.serial = EVIDENCE / (name + ".serial")
         self.ppm = ROOT / (name + ".ppm")
-        vars_path = ROOT / (name + ".vars")
-        shutil.copyfile(f"{DRIVERS}/OVMF_VARS_4M.fd", vars_path)
+        vars_path = firmware or ROOT / (name + ".vars")
+        if not vars_path.exists():
+            shutil.copyfile(f"{DRIVERS}/OVMF_VARS_4M.fd", vars_path)
         accelerator = "kvm:tcg"
         self.command = ["qemu-system-x86_64", "-machine", f"q35,accel={accelerator}",
             "-m", "3072", "-smp", "2", "-no-reboot", "-nic", "none", "-display", "none", "-vga", "std",
@@ -251,10 +252,9 @@ power_state:
     return source
 
 
-def linux_loop():
-    source = prepare_linux()
+def recover(source, maximum):
     size = source.stat().st_size
-    assert 1 << 30 <= size <= 8 << 30 and size % SECTORS == 0
+    assert 1 << 30 <= size <= maximum and size % SECTORS == 0
     original = sha(source)
     scratch, exported, target = (ROOT / name for name in ("scratch.raw", "export.raw", "target.raw"))
     for file, label, mode, gid in ((scratch, "scratch", "40700", 0), (exported, "export", "40750", 60999)):
@@ -263,13 +263,13 @@ def linux_loop():
     with target.open("xb") as stream:
         stream.truncate(size)
     common = virtio(MEDIA, readonly=True) + virtio(scratch) + virtio(exported)
-    with Guest("capture", common + virtio(source, readonly=True, serial="VS-LINUX-SOURCE")) as guest:
+    with Guest("capture", common + virtio(source, readonly=True, serial="VS-QA-SOURCE")) as guest:
         menu(guest)
         challenge(guest, "vdd", "capture-challenge")
         guest.wait_screen("stored-copy", r"Copy verified and available", 480, console=True)
         guest.shutdown()
     assert sha(source) == original
-    with Guest("restore", common + virtio(target, serial="VS-LINUX-TARGET")) as guest:
+    with Guest("restore", common + virtio(target, serial="VS-QA-TARGET")) as guest:
         menu(guest, restore=True)
         guest.wait_screen("images", r"Image .*bytes", 120)
         guest.click("Image")
@@ -287,6 +287,12 @@ def linux_loop():
         guest.click("Close")
         guest.shutdown()
     run("qemu-img", "compare", "-f", "raw", "-F", "raw", str(source), str(target))
+    return target, original, size
+
+
+def linux_loop():
+    source = prepare_linux()
+    target, original, size = recover(source, 8 << 30)
     with Guest("linux-restored-target-only", virtio(target)) as guest:
         guest.wait_serial(MARKER, 240)
         guest.shutdown()
