@@ -2,7 +2,7 @@ name: Qualify the corrected Windows recovery path
 
 on:
   push:
-    branches: [qa/1.9.0-windows-marker-ready]
+    branches: [qa/1.9.0-windows-ntfs-receipt]
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           git merge-base --is-ancestor "$QA_SOURCE" HEAD
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf zstd tesseract-ocr genisoimage gdisk e2fsprogs acl
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf zstd tesseract-ocr genisoimage gdisk e2fsprogs acl sleuthkit
           qa="$RUNNER_TEMP/vaultsync-windows-boot"
           mkdir -m 700 "$qa" "$qa/evidence"
           available="$(df --output=avail -B1 "$qa" | tail -1)"
