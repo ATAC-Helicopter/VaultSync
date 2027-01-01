@@ -213,7 +213,7 @@ def format_volume(path, capacity, uuid, mode, gid):
             run("debugfs", "-w", "-R", command, str(path), stdout=subprocess.DEVNULL)
         receipt = subprocess.check_output(["debugfs", "-R", "stat /captures", str(path)],
                                           stderr=subprocess.DEVNULL, text=True)
-        assert "Mode:  0700" in receipt and re.search(r"User:\s+0\s+Group:\s+0", receipt)
+        assert re.search(r"Mode:\s+0700\b", receipt) and re.search(r"User:\s+0\s+Group:\s+0\b", receipt)
 
 
 def menu(guest, restore=False):
