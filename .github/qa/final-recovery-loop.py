@@ -177,7 +177,7 @@ class Guest:
             time.sleep(.07)
         time.sleep(.5)
 
-    def wait_serial(self, needle, seconds, poweroff=False):
+    def wait_serial(self, needle, seconds, poweroff=False, *, poll_interval=1):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             found = self.serial.is_file() and needle in self.serial.read_text(errors="replace")
@@ -185,7 +185,7 @@ class Guest:
                 return
             if self.process.poll() is not None:
                 break
-            time.sleep(1)
+            time.sleep(poll_interval)
         raise RuntimeError(f"{self.name} did not report {needle}")
 
     def shutdown(self, timeout=60):
