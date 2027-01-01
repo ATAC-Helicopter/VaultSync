@@ -28,6 +28,26 @@ packages require protected review and a verified release asset inventory.
 See [the updater contract](UPDATER.md) and [What's New](WHATS_NEW.md) for the
 delivery paths and user-facing changes.
 
+## January recovery-media QA — 2027-01-01
+
+The January Debian kernel and both recovery fixes were tested together from
+QA source `b38a0a41`. The medium SHA-256 was
+`2ccb59ee92d283317af5dcd258fb91e5b16bcb6944fa7c8f0ba6f469d989f514`.
+In the disposable Debian 13 GPT/UEFI ext4 VM, VaultSync captured and verified a
+3 GiB disk, restored and reread all bytes through the graphical workflow,
+and compared the full disk before a target-only cold boot and clean shutdown.
+[Debian run and receipt](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/53157786782).
+
+The Windows LTSC x64 GPT/UEFI NTFS VM completed verified capture, 36 GiB of
+restore and readback, and an identical whole-disk comparison before boot.
+With new firmware variables and only the restored disk attached, Windows
+reached the desktop. The automated file marker did not appear after login.
+The fixture retry verifies its marker on a source overlay and then explicitly
+launches the same check in the restored guest. Final media, protected build
+and release acceptance remain under #497 and #736.
+[Windows restoration and desktop evidence](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/53156244161) ·
+[Windows marker retry](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/53208245489).
+
 ## Stable release gates — 2026-12-18
 
 - Review and qualify the combined multi-project-root candidate under
