@@ -36,6 +36,25 @@ public sealed class DiskImageInspectionTests
         Assert.Throws<ArgumentOutOfRangeException>(() => DiskImageInspectionProtocol.ImageInspectionLimit(length));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WorkerValidatesTheCompleteRequestBeforeSelectingItsInspection(bool gpt)
+    {
+        const long capacity = 36L << 30;
+        byte[] request = gpt ? DiskGptInspectionProtocol.Request(Operation, capacity, 512)
+            : DiskImageInspectionProtocol.Request(Operation, 1024, capacity);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        using var input = new MemoryStream(request, writable: false);
+        var result = await DiskImageInspectionWorkerService.ReadRequestAsync(input, deadline);
+        Assert.Equal(request, result.Request);
+        Assert.Equal(gpt, result.Gpt);
+
+        request[8] ^= 0xff;
+        input.Position = 0;
+        await Assert.ThrowsAsync<InvalidDataException>(() => DiskImageInspectionWorkerService.ReadRequestAsync(input, deadline));
+    }
+
     [Fact]
     public void MemoryBudgetsIncludeExistingRuntimeReservationsWithoutUnboundedGrowth()
     {
