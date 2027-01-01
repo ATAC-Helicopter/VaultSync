@@ -26,20 +26,28 @@ def answer_disk():
         return "powershell.exe -NoProfile -EncodedCommand " + encoded(script)
     check = powershell(
         f"if ((Get-FileHash -Algorithm SHA256 C:/VaultSyncQA/fixture.txt).Hash -eq '{FIXTURE_HASH}') "
-        "{ Write-Host 'VAULTSYNC NTFS BOOT VERIFIED'; Start-Sleep -Seconds 180 } else { throw 'fixture mismatch' }"
+        "{ Write-Host 'VAULTSYNC NTFS BOOT VERIFIED'; Start-Sleep -Seconds 30; shutdown.exe /s /t 0 } "
+        "else { Write-Host 'VAULTSYNC NTFS FIXTURE MISMATCH'; Start-Sleep -Seconds 60; exit 1 }"
     )
     setup_command = powershell(
         "powercfg.exe -hibernate off; "
         "New-Item C:/VaultSyncQA -ItemType Directory -Force | Out-Null; "
         f"[IO.File]::WriteAllText('C:/VaultSyncQA/fixture.txt', '{MARKER}', [Text.Encoding]::ASCII); "
-        f"Set-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run' -Name VaultSyncQa -Value '{check}'; "
         "Write-Host 'VAULTSYNC NTFS SOURCE READY'; Start-Sleep -Seconds 18; shutdown.exe /s /t 0"
     )
     # This generated account exists only inside the disposable, networkless VM.
     password = secrets.token_hex(18) + "aQ3"
     folder = ROOT / "answer"
     folder.mkdir(mode=0o700)
-    (folder / "vs-qa.cmd").write_bytes(("@echo off\r\n" + setup_command + "\r\n").encode("ascii"))
+    setup_batch = (
+        "@echo off\r\n"
+        "mkdir C:\\VaultSyncQA 2>nul\r\n"
+        'copy /y "%~dp0verify.cmd" "C:\\VaultSyncQA\\verify.cmd" >nul\r\n'
+        "if errorlevel 1 exit /b 1\r\n"
+        + setup_command + "\r\n"
+    )
+    (folder / "vs-qa.cmd").write_bytes(setup_batch.encode("ascii"))
+    (folder / "verify.cmd").write_bytes(("@echo off\r\n" + check + "\r\n").encode("ascii"))
     setup = r"cmd.exe /c for %d in (D E F G H I) do @if exist %d:\vs-qa.cmd call %d:\vs-qa.cmd"
     answer = folder / "Autounattend.xml"
     base = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
@@ -133,6 +141,24 @@ def observe_source_guest(guest):
     raise RuntimeError("Windows did not reach its disposable fixture marker")
 
 
+def verify_windows_boot(label, disk, fmt):
+    # The Windows guest has one disk and a new UEFI variable store.
+    with qa.Guest(label, sata_disk(disk, fmt), windows=True) as guest:
+        guest.wait_screen("desktop", r"Recycle\s+Bin|Windows 10 Enterprise LTSC Evaluation", 480)
+        guest.key("meta_l", "r")
+        guest.wait_screen("run-dialog", r"Type the name of a program|folder, document", 25)
+        command = r"C:\VaultSyncQA\verify.cmd".lower()
+        for char in command:
+            if char == ":":
+                guest.key("shift", "semicolon")
+            else:
+                guest.key({"\\": "backslash", ".": "dot"}.get(char, char))
+        guest.key("ret")
+        guest.wait_screen("marker-verified", r"VAULTSYNC NTFS BOOT VERIFIED", 120)
+        if guest.process.wait(timeout=120) != 0:
+            raise RuntimeError("The Windows fixture did not shut down cleanly")
+
+
 def prepare_windows():
     windows = ROOT / "windows-evaluation.iso"
     if qa.sha(windows) != WINDOWS_ISO_SHA256:
@@ -181,6 +207,9 @@ def prepare_windows():
     source = ROOT / "source.raw"
     qa.run("qemu-img", "convert", "-O", "raw", str(disk), str(source))
     qa.run("sgdisk", "--verify", str(source))
+    overlay = ROOT / "source-boot-check.qcow2"
+    qa.run("qemu-img", "create", "-f", "qcow2", "-F", "raw", "-b", str(source), str(overlay))
+    verify_windows_boot("windows-source-boot-check", overlay, "qcow2")
     return source
 
 def main():
@@ -191,14 +220,13 @@ def main():
     if not source.is_file() or source.is_symlink():
         raise RuntimeError("The sealed Windows source fixture is required")
     target, original, count = qa.recover(source, WIN_SIZE)
-    # A new UEFI variable store and a single SATA disk. No recovery, source or installer is attached.
-    with qa.Guest("windows-restored-target-only", sata_disk(target, "raw"), windows=True) as guest:
-        guest.wait_screen("marker-verified", r"VAULTSYNC NTFS BOOT VERIFIED", 360)
-        guest.shutdown()
     receipt = {"profile": "uefi-gpt-ntfs-512", "sourceCommit": "b38a0a418742f2de46048bf30ee6206fede4ccaf",
         "mediaSha256": qa.sha(qa.MEDIA), "initialDiskSha256": original, "targetByteCount": count,
-        "fixtureSha256": FIXTURE_HASH.lower(), "targetOnlyColdBootMarker": "VAULTSYNC NTFS BOOT VERIFIED",
-        "restoredBytesComparedBeforeBoot": True}
+        "fixtureSha256": FIXTURE_HASH.lower(), "restoredBytesComparedBeforeBoot": True}
+    (qa.EVIDENCE / "windows-disk-compare.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    verify_windows_boot("windows-restored-target-only", target, "raw")
+    receipt["targetOnlyColdBootMarker"] = "VAULTSYNC NTFS BOOT VERIFIED"
+    receipt["cleanGuestShutdown"] = True
     (qa.EVIDENCE / "release-recovery-windows-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 if __name__ == "__main__":
