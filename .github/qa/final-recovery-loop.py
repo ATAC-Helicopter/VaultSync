@@ -34,7 +34,7 @@ def sha(path: Path):
 
 
 class Guest:
-    def __init__(self, name, drives, *, boot_order="c", firmware=None, windows=False):
+    def __init__(self, name, drives, *, boot_order="c", firmware=None, windows=False, video="std"):
         self.name = name
         self.qmp = ROOT / (name + ".sock")
         self.serial = EVIDENCE / (name + ".serial")
@@ -47,7 +47,7 @@ class Guest:
         memory, cores = ("5120", "4") if windows else ("3072", "2")
         cpu = ["-cpu", "host"] if kvm else []
         self.command = ["qemu-system-x86_64", "-machine", f"q35,accel={accelerator}",
-            "-m", memory, "-smp", cores, *cpu, "-no-reboot", "-nic", "none", "-display", "none", "-vga", "std",
+            "-m", memory, "-smp", cores, *cpu, "-no-reboot", "-nic", "none", "-display", "none", "-vga", video,
             "-device", "qemu-xhci", "-device", "usb-tablet",
             "-drive", f"if=pflash,format=raw,readonly=on,file={DRIVERS}/OVMF_CODE_4M.fd",
             "-drive", f"if=pflash,format=raw,file={vars_path}",
@@ -292,7 +292,7 @@ def recover(source, maximum):
         guest.wait_screen("stored-copy", r"Copy verified and available", disk_timeout, console=True)
         guest.shutdown()
     assert sha(source) == original
-    with Guest("restore", common + virtio(target, serial="VS-QA-TARGET")) as guest:
+    with Guest("restore", common + virtio(target, serial="VS-QA-TARGET"), video="virtio") as guest:
         menu(guest, restore=True)
         guest.wait_screen("images", r"Image .*bytes", 120)
         guest.click("Image")
