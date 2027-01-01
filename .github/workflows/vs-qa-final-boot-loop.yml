@@ -1,0 +1,87 @@
+name: Qualify the corrected Debian recovery path
+
+on:
+  push:
+    branches: [qa/1.9.0-verifier-budget-boot]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  linux:
+    if: github.repository == 'ATAC-Helicopter/VaultSync'
+    name: Debian x64 offline capture, graphical restore and target-only boot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      QA_SOURCE: b38a0a418742f2de46048bf30ee6206fede4ccaf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Prepare a disposable Linux guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = x86_64
+          git merge-base --is-ancestor "$QA_SOURCE" HEAD
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf zstd tesseract-ocr cloud-image-utils gdisk e2fsprogs acl
+          if test -c /dev/kvm && ! test -w /dev/kvm; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          qa="$RUNNER_TEMP/vaultsync-boot-loop"
+          mkdir -m 700 "$qa" "$qa/evidence"
+          available="$(df --output=avail -B1 "$qa" | tail -1)"
+          test "$available" -ge "$((32 * 1024 * 1024 * 1024))"
+          cd "$qa"
+          curl --retry 2 --fail --location --max-time 60 https://raw.githubusercontent.com/torvalds/linux/v6.12/lib/fonts/font_8x16.c -o linux-font-8x16.c
+          printf '%s\n' '786c901bd04e74ad7c81627146df2384622e874cea4b3bb76c2e4b35be4af2e6  linux-font-8x16.c' | sha256sum -c -
+          curl --retry 2 --fail --location --max-time 420 \
+            https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2 -o debian.qcow2
+          printf '%s\n' '4fdebd4ab7a53cbda68137f4831551c8d64b0560ec406506bce3d4ecd515b75353ded910e9eb051144d2ef2b4e74d05221c2e6eb5c5b29dcdc9e30ffb88d9ab4  debian.qcow2' | sha512sum -c -
+      - name: Acquire the source-bound medium and check its digest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/vaultsync-boot-loop"
+          for attempt in {1..36}; do
+            row="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow vs-qa-display-ready-media.yml --branch qa/1.9.0-verifier-budget-boot --limit 1 --json databaseId,status,conclusion --jq '.[0]|[.databaseId,.status,.conclusion]|@tsv')"
+            read -r run status conclusion <<< "$row"
+            if test "$status" = completed; then
+              if test "$conclusion" != success; then
+                echo "Current final-media QA run did not pass: $run" >&2
+                exit 1
+              fi
+              break
+            fi
+            sleep 20
+          done
+          test "$status" = completed && test "$conclusion" = success
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n final-recovery-media-b38a0a41 -D media
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n final-recovery-media-b38a0a41-evidence -D media-evidence
+          test "$(cat media-evidence/source.txt)" = "$QA_SOURCE"
+          (
+            cd media
+            zstd -d --sparse --no-progress recovery.raw.zst -o recovery.raw
+            sha256sum -c ../media-evidence/media.sha256
+          )
+          printf '%s\n' "$run" > evidence/media-run.txt
+      - name: Capture, restore and cold-boot the restored target
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/vaultsync-boot-loop"
+          python3 "$GITHUB_WORKSPACE/.github/qa/final-recovery-loop.py"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: 1.9.0-debian-recovery-loop
+          path: ${{ runner.temp }}/vaultsync-boot-loop/evidence
+          if-no-files-found: warn
