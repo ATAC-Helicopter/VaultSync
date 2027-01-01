@@ -45,7 +45,7 @@ class Guest:
         kvm = os.access("/dev/kvm", os.R_OK | os.W_OK)
         accelerator = "kvm" if kvm else "tcg"
         memory, cores = ("5120", "4") if windows else ("3072", "2")
-        cpu = ["-cpu", "host"] if kvm and windows else []
+        cpu = ["-cpu", "host"] if kvm else []
         self.command = ["qemu-system-x86_64", "-machine", f"q35,accel={accelerator}",
             "-m", memory, "-smp", cores, *cpu, "-no-reboot", "-nic", "none", "-display", "none", "-vga", "std",
             "-device", "qemu-xhci", "-device", "usb-tablet",
@@ -277,6 +277,7 @@ def recover(source, maximum):
     size = source.stat().st_size
     assert 1 << 30 <= size <= maximum and size % SECTORS == 0
     original = sha(source)
+    disk_timeout = max(480, (size >> 30) * 120)
     scratch, exported, target = (ROOT / name for name in ("scratch.raw", "export.raw", "target.raw"))
     for file, label, mode, gid in ((scratch, "scratch", "40700", 0), (exported, "export", "40750", 60999)):
         uuid = (ROOT / f"media-evidence/{label}-uuid").read_text().strip()
@@ -288,7 +289,7 @@ def recover(source, maximum):
     with Guest("capture", common + virtio(source, readonly=True, serial="VS-QA-SOURCE")) as guest:
         menu(guest)
         challenge(guest, "vdd", "capture-challenge")
-        guest.wait_screen("stored-copy", r"Copy verified and available", 480, console=True)
+        guest.wait_screen("stored-copy", r"Copy verified and available", disk_timeout, console=True)
         guest.shutdown()
     assert sha(source) == original
     with Guest("restore", common + virtio(target, serial="VS-QA-TARGET")) as guest:
@@ -305,7 +306,7 @@ def recover(source, maximum):
         guest.key("ctrl", "alt", "f1")
         challenge(guest, "vdd", "overwrite-challenge")
         guest.key("ctrl", "alt", "f2")
-        guest.wait_screen("written", r"disk was written and read back", 480)
+        guest.wait_screen("written", r"disk was written and read back", disk_timeout)
         guest.click("Close")
         guest.shutdown()
     run("qemu-img", "compare", "-f", "raw", "-F", "raw", str(source), str(target))

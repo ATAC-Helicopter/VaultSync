@@ -74,6 +74,9 @@ def answer_disk():
     <component name="Microsoft-Windows-Shell-Setup" {base}><ComputerName>VAULTSYNC-QA</ComputerName><TimeZone>UTC</TimeZone></component>
   </settings>
   <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core" {base}>
+      <InputLocale>en-US</InputLocale><SystemLocale>en-US</SystemLocale><UILanguage>en-US</UILanguage><UserLocale>en-US</UserLocale>
+    </component>
     <component name="Microsoft-Windows-Shell-Setup" {base}>
       <OOBE><HideEULAPage>true</HideEULAPage><HideOnlineAccountScreens>true</HideOnlineAccountScreens>
         <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE><ProtectYourPC>3</ProtectYourPC></OOBE>
@@ -100,6 +103,35 @@ def sata_disk(path, fmt):
     return ["-drive", f"if=none,id=windisk,file={path},format={fmt},discard=unmap,detect-zeroes=unmap",
             "-device", "ide-hd,drive=windisk,bus=ide.0"]
 
+def observe_source_guest(guest):
+    expected = "vaultsync ntfs source ready"
+    seen = set()
+    screens = (
+        (r"is this right", "Yes"),
+        (r"right keyboard layout", "Yes"),
+        (r"add a second keyboard", "Skip"),
+        (r"connect you to a network", "I don't have internet"),
+        (r"there.?s more to discover", "Continue with limited setup"),
+    )
+    deadline = time.monotonic() + 1500
+    while time.monotonic() < deadline:
+        if guest.process.poll() is not None:
+            raise RuntimeError("Windows rebooted during setup")
+        words = guest.words()
+        screen = " ".join(row["text"] for row in words)
+        (qa.EVIDENCE / f"{guest.name}-last-screen.txt").write_text(screen)
+        if expected in screen.lower():
+            return
+        for pattern, button in screens:
+            if pattern not in seen and re.search(pattern, screen, re.I):
+                guest.click(button)
+                seen.add(pattern)
+                print(f"{guest.name} completed an offline setup screen", flush=True)
+                break
+        time.sleep(3)
+    raise RuntimeError("Windows did not reach its disposable fixture marker")
+
+
 def prepare_windows():
     windows = ROOT / "windows-evaluation.iso"
     if qa.sha(windows) != WINDOWS_ISO_SHA256:
@@ -124,7 +156,7 @@ def prepare_windows():
     for attempt in range(4):
         with qa.Guest(f"windows-provision-{attempt}", sata + optical, firmware=vars_file, windows=True) as guest:
             try:
-                guest.wait_screen("source-ready", r"VAULTSYNC NTFS SOURCE READY", 1500)
+                observe_source_guest(guest)
             except RuntimeError:
                 if guest.process.poll() == 0:
                     continue
