@@ -83,7 +83,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 - [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.
 - [VS-1997] Refresh Windows managed dependency patches and the pinned CodeQL workflow.
 - [VS-1997] Update the CLI console libraries and pin the wiki workflow to the current checkout action.
-- [VS-1906] Update the recovery-media recipe to the December 28 Debian package snapshots.
+- [VS-1906] Update the recovery media to Debian’s January 1 security kernel.
 - [VS-1997] Reject ambiguous runtime configuration metadata before release package admission. (@ameenalqershi)
 
 ## [1.8.11] - 2026-12-10

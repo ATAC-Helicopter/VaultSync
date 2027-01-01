@@ -72,12 +72,15 @@ delivery paths and user-facing changes.
   target-only cold boot for both advertised profiles. Qualify the separate
   headless restore mode before advertising console recovery support.
 - Audit the final media package inventory against current Debian security
-  advisories. The updated recipe pins the Debian 2026-12-28 main and security
-  snapshots. Their amd64 indexes match the published SHA-256 metadata, and the
-  security index contains Linux 6.12.122-1, which includes the fix for
-  [DSA-6688-1](https://security-tracker.debian.org/tracker/DSA-6688-1). The
-  updated recipe needs a clean build and boot test. Verify the supported rsync
-  build used by each installer or supplied by its platform.
+  advisories. The recipe pins the Debian main snapshot from 2026-12-28 and
+  the Debian Security snapshot from 2027-01-01. The January security index
+  contains Linux 6.12.124-1 for trixie. It matches the digest in the pinned
+  `InRelease` and the current trixie-security index as of January 1.
+  APT still verifies the archive signatures and the build checks the pinned
+  `InRelease` digests. Verify the actual kernel and package inventory in a
+  clean build, then repeat boot qualification with the rebuilt medium. Verify
+  the supported rsync build used by each installer or supplied by its platform.
+  [Debian Linux security tracker](https://security-tracker.debian.org/tracker/source-package/linux).
 - Validate the daily installation-count notice, opt-out and staging receiver
   before enabling collection. See [Product diagnostics](PRODUCT_DIAGNOSTICS.md).
 - Select the approved release identity and reconcile metadata, changelog and
