@@ -16,11 +16,11 @@ internal static class DiskImageInspectionWorkerClient
 {
     internal sealed record Sources(Stream Metadata,Stream Payload,Guid Operation,long MetadataLength,long PayloadLength);
     internal static Task<DiskImageInspectionWorkerResult> InspectAsync(Stream metadata,Stream payload,CancellationToken token=default) =>
-        InspectAsync(metadata,payload,LinuxWorkerInstallation.FixedWorker,TimeSpan.FromSeconds(130),token);
+        InspectAsync(metadata,payload,LinuxWorkerInstallation.FixedWorker,null,token);
 
     // Only local process fixtures may override the fixed adjacent installation.
     internal static async Task<DiskImageInspectionWorkerResult> InspectAsync(Stream metadata,Stream payload,
-        string worker,TimeSpan timeout,CancellationToken token=default)
+        string worker,TimeSpan? timeout,CancellationToken token=default)
     {
         token.ThrowIfCancellationRequested();
         if(!LinuxInventoryWorkerPeerChannel.Supported || !Path.IsPathFullyQualified(worker) || !File.Exists(worker) ||
@@ -31,7 +31,8 @@ internal static class DiskImageInspectionWorkerClient
         Guid operation=Guid.NewGuid(); byte[] request;
         try { request=DiskImageInspectionProtocol.Request(operation,metadataLength,payloadLength); }
         catch(InvalidDataException) { return new(DiskImageInspectionWorkerOutcome.Failed); }
-        var result=await RunAsync(new(metadata,payload,operation,metadataLength,payloadLength),request,worker,timeout,
+        var limit = timeout ?? DiskImageInspectionProtocol.ImageInspectionLimit(payloadLength) + TimeSpan.FromSeconds(10);
+        var result=await RunAsync(new(metadata,payload,operation,metadataLength,payloadLength),request,worker,limit,
             "VSIMRSL1"u8.ToArray(),ReadImageResultAsync,token).ConfigureAwait(false);
         return new(result.Outcome,result.Observation,result.Diagnostic);
     }

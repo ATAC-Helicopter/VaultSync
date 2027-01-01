@@ -23,7 +23,7 @@ using var deadline = new CancellationTokenSource(limit);
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; deadline.Cancel(); };
 try
 {
-    return await RunOperationAsync(inspectMode, peerMode || inspectMode ? args[1] : null, limit, deadline.Token);
+    return await RunOperationAsync(inspectMode, peerMode || inspectMode ? args[1] : null, deadline);
 }
 catch (OperationCanceledException) { return 124; }
 catch (TimeoutException) { return 124; }
@@ -36,15 +36,16 @@ catch (Exception) { return 70; } // Never leak metadata paths or identifiers thr
 finally { deadline.Cancel(); }
 
 
-static async Task<int> RunOperationAsync(bool inspectMode, string? endpoint, TimeSpan limit, CancellationToken token)
+static async Task<int> RunOperationAsync(bool inspectMode, string? endpoint, CancellationTokenSource deadline)
 {
+    CancellationToken token = deadline.Token;
     using LinuxInventoryWorkerPeerChannel? peer = endpoint is not null
         ? await LinuxInventoryWorkerPeerChannel.ConnectParentAsync(endpoint!, token) : null;
     using Stream input = Console.OpenStandardInput();
     using Stream output = Console.OpenStandardOutput();
     bool completed = inspectMode
-        ? await DiskImageInspectionWorkerService.RunAsync(input, output, peer!, token).WaitAsync(limit)
-        : await DiskInventoryWorkerService.RunAsync(input, output, token).WaitAsync(limit);
+        ? await DiskImageInspectionWorkerService.RunAsync(input, output, peer!, deadline).WaitAsync(token)
+        : await DiskInventoryWorkerService.RunAsync(input, output, token).WaitAsync(token);
     if (completed && peer is not null)
         await peer.CompleteWorkerAsync(token);
     return completed ? 0 : 64;

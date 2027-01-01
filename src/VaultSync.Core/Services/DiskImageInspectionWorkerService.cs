@@ -7,13 +7,19 @@ internal static class DiskImageInspectionWorkerService
 {
     internal const string Argument="--inspect-peer";
 
-    internal static async Task<bool> RunAsync(Stream input,Stream output,LinuxInventoryWorkerPeerChannel peer,CancellationToken token)
+    internal static async Task<bool> RunAsync(Stream input,Stream output,LinuxInventoryWorkerPeerChannel peer,
+        CancellationTokenSource deadline)
     {
+        CancellationToken token = deadline.Token;
         byte[] request=new byte[DiskImageInspectionProtocol.RequestBytes];
         await input.ReadExactlyAsync(request,token).ConfigureAwait(false);
         bool gpt=request.AsSpan(0,8).SequenceEqual("VSGPREQ1"u8);
         if(gpt) _=DiskGptInspectionProtocol.DecodeRequest(request);
-        else _=DiskImageInspectionProtocol.DecodeRequest(request);
+        else
+        {
+            var facts = DiskImageInspectionProtocol.DecodeRequest(request);
+            deadline.CancelAfter(DiskImageInspectionProtocol.ImageInspectionLimit(facts.Payload));
+        }
         // Warm trusted runtime/crypto and pipe paths BEFORE the irreversible policy;
         // no image bytes are requested or parsed before entering it.
         _=SHA256.HashData(new byte[1]);

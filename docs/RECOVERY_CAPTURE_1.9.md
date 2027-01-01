@@ -29,7 +29,9 @@ create a repository on an arbitrary GUI path, or format any disk.
 
 The source copy uses existing complete-image sealing, isolated inspection,
 readback and create-only publication. Existing images are never overwritten.
-The capture records the actual compiled version and source commit. Failure,
+The read-only inspection worker sets its deadline from the validated payload
+length, with a two-minute floor and a 24-hour ceiling. GPT-only inspection
+retains its fixed deadline. The capture records the actual compiled version and source commit. Failure,
 cancellation and publication uncertainty remain distinct; a partial image is
 not a usable completed backup. Terminal statuses and empty-source/cancel states
 are translated in all19 maintained catalogs with the selected console culture.

@@ -18,6 +18,24 @@ public sealed class DiskImageInspectionTests
         Guid.Parse(new string('1',32)),Guid.Parse(new string('2',32)),1,new string('a',64),65536,512,512,new string('b',64));
 
     private const string Status="Uid:\t65534\t65534\t65534\t65534\nGid:\t65534\t65534\t65534\t65534\nCapInh:\t0\nCapPrm:\t0\nCapEff:\t0\nCapAmb:\t0\nNoNewPrivs:\t1\nSeccomp:\t2\n";
+    [Theory]
+    [InlineData(0L, 120)]
+    [InlineData(3L << 30, 222)]
+    [InlineData(36L << 30, 2334)]
+    [InlineData(8L << 40, 86400)]
+    public void ValidatedImageLengthSetsBoundedInspectionTime(long length, int seconds)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(seconds), DiskImageInspectionProtocol.ImageInspectionLimit(length));
+    }
+
+    [Theory]
+    [InlineData(-1L)]
+    [InlineData((8L << 40) + 1)]
+    public void InvalidImageLengthsCannotSetInspectionTime(long length)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => DiskImageInspectionProtocol.ImageInspectionLimit(length));
+    }
+
     [Fact]
     public void MemoryBudgetsIncludeExistingRuntimeReservationsWithoutUnboundedGrowth()
     {
