@@ -42,7 +42,7 @@ jobs:
           mkdir -m 700 "$qa" "$qa/inputs" "$qa/evidence" "$qa/assets"
           image="$(sed -n 's/^FROM //p' packaging/recovery/Debian.Containerfile)"
           podman pull "$image"
-          podman build --pull never --volume /etc/ssl/certs/ca-certificates.crt:/run/build-ca.pem:ro \
+          podman build --pull=never --volume /etc/ssl/certs/ca-certificates.crt:/run/build-ca.pem:ro \
             -t localhost/vaultsync-final-media -f packaging/recovery/Debian.Containerfile packaging/recovery
           podman image inspect localhost/vaultsync-final-media --format '{{.Id}}' > "$qa/image-id"
           id="$(cat "$qa/image-id")"
