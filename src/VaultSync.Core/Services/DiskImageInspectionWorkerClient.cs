@@ -31,7 +31,7 @@ internal static class DiskImageInspectionWorkerClient
         Guid operation=Guid.NewGuid(); byte[] request;
         try { request=DiskImageInspectionProtocol.Request(operation,metadataLength,payloadLength); }
         catch(InvalidDataException) { return new(DiskImageInspectionWorkerOutcome.Failed); }
-        var limit = timeout ?? DiskImageInspectionProtocol.ImageInspectionLimit(payloadLength) + TimeSpan.FromSeconds(10);
+        var limit = timeout ?? DiskImageInspectionProtocol.ImageInspectionLimits(payloadLength).WallTime + TimeSpan.FromSeconds(10);
         var result=await RunAsync(new(metadata,payload,operation,metadataLength,payloadLength),request,worker,limit,
             "VSIMRSL1"u8.ToArray(),ReadImageResultAsync,token).ConfigureAwait(false);
         return new(result.Outcome,result.Observation,result.Diagnostic);

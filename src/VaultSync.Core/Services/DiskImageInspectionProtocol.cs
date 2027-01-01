@@ -12,15 +12,21 @@ internal static class DiskImageInspectionProtocol
 {
     internal const int RequestBytes=48,ReadBytes=40,ResultBytes=152,ChunkBytes=128*1024;
 
-    internal static TimeSpan ImageInspectionLimit(long payloadLength)
+    internal const int MinimumInspectionSeconds = 120;
+
+    internal static (TimeSpan WallTime, ulong CpuSeconds) ImageInspectionLimits(long payloadLength)
     {
         if (payloadLength < 0 || (ulong)payloadLength > DiskImageRawProfileVerificationService.MaximumCapacity)
             throw new ArgumentOutOfRangeException(nameof(payloadLength));
-        // Budget for sustained reads through the broker, with time for startup and
-        // metadata. Keep the existing small-image floor and a finite absolute cap.
-        const long bytesPerSecond = 16 * 1024 * 1024;
-        long seconds = 30 + (payloadLength + bytesPerSecond - 1) / bytesPerSecond;
-        return TimeSpan.FromSeconds(Math.Clamp(seconds, 120, 24 * 60 * 60));
+
+        // Include startup and metadata overhead. The broker's wall budget
+        // allows slower I/O while the child has a separate, tighter CPU ceiling.
+        const long mebibyte = 1024 * 1024;
+        long imageMiB = (payloadLength + mebibyte - 1) / mebibyte;
+        long wallSeconds = 30 + (imageMiB + 15) / 16;
+        long cpuSeconds = 30 + (imageMiB + 31) / 32;
+        return (TimeSpan.FromSeconds(Math.Clamp(wallSeconds, MinimumInspectionSeconds, 24 * 60 * 60)),
+            (ulong)Math.Clamp(cpuSeconds, MinimumInspectionSeconds, 12 * 60 * 60));
     }
 
     internal static byte[] Request(Guid operation,long metadata,long payload)
