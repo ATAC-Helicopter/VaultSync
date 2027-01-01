@@ -19,13 +19,17 @@ public sealed class DiskImageInspectionTests
 
     private const string Status="Uid:\t65534\t65534\t65534\t65534\nGid:\t65534\t65534\t65534\t65534\nCapInh:\t0\nCapPrm:\t0\nCapEff:\t0\nCapAmb:\t0\nNoNewPrivs:\t1\nSeccomp:\t2\n";
     [Theory]
-    [InlineData(0L, 120)]
-    [InlineData(3L << 30, 222)]
-    [InlineData(36L << 30, 2334)]
-    [InlineData(8L << 40, 86400)]
-    public void ValidatedImageLengthSetsBoundedInspectionTime(long length, int seconds)
+    [InlineData(0L, 120, 120)]
+    [InlineData(3L << 30, 222, 126)]
+    [InlineData((3L << 30) + 1, 223, 127)]
+    [InlineData(36L << 30, 2334, 1182)]
+    [InlineData(8L << 40, 86400, 43200)]
+    public void ValidatedImageLengthSetsBoundedInspectionTime(long length, int wallSeconds, int cpuSeconds)
     {
-        Assert.Equal(TimeSpan.FromSeconds(seconds), DiskImageInspectionProtocol.ImageInspectionLimit(length));
+        var limits = DiskImageInspectionProtocol.ImageInspectionLimits(length);
+
+        Assert.Equal(TimeSpan.FromSeconds(wallSeconds), limits.WallTime);
+        Assert.Equal((ulong)cpuSeconds, limits.CpuSeconds);
     }
 
     [Theory]
@@ -33,7 +37,7 @@ public sealed class DiskImageInspectionTests
     [InlineData((8L << 40) + 1)]
     public void InvalidImageLengthsCannotSetInspectionTime(long length)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => DiskImageInspectionProtocol.ImageInspectionLimit(length));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DiskImageInspectionProtocol.ImageInspectionLimits(length));
     }
 
     [Theory]
@@ -49,6 +53,7 @@ public sealed class DiskImageInspectionTests
         var result = await DiskImageInspectionWorkerService.ReadRequestAsync(input, deadline);
         Assert.Equal(request, result.Request);
         Assert.Equal(gpt, result.Gpt);
+        Assert.Equal(gpt ? 120UL : 1182UL, result.CpuSeconds);
 
         request[8] ^= 0xff;
         input.Position = 0;

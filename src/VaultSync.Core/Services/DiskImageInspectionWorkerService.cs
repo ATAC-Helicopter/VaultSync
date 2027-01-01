@@ -11,20 +11,20 @@ internal static class DiskImageInspectionWorkerService
         CancellationTokenSource deadline)
     {
         CancellationToken token = deadline.Token;
-        var (request, gpt) = await ReadRequestAsync(input, deadline).ConfigureAwait(false);
+        var (request, gpt, cpuSeconds) = await ReadRequestAsync(input, deadline).ConfigureAwait(false);
         // Warm trusted runtime/crypto and pipe paths BEFORE the irreversible policy;
         // no image bytes are requested or parsed before entering it.
         _=SHA256.HashData(new byte[1]);
         await Task.Run(static () => _=SHA256.HashData(new byte[1]),token).ConfigureAwait(false);
         await WarmupAsync(token).ConfigureAwait(false);
-        LinuxImageInspectionSandbox.Enter(peer.SocketDescriptor);
+        LinuxImageInspectionSandbox.Enter(peer.SocketDescriptor, cpuSeconds);
         byte[] response=gpt ? await InspectGptAsync(input,output,request,token).ConfigureAwait(false)
             : await InspectImageAsync(input,output,request,token).ConfigureAwait(false);
         await output.WriteAsync(response,token).ConfigureAwait(false); await output.FlushAsync(token).ConfigureAwait(false);
         return true;
     }
 
-    internal static async Task<(byte[] Request, bool Gpt)> ReadRequestAsync(Stream input,
+    internal static async Task<(byte[] Request, bool Gpt, ulong CpuSeconds)> ReadRequestAsync(Stream input,
         CancellationTokenSource deadline)
     {
         byte[] request = new byte[DiskImageInspectionProtocol.RequestBytes];
@@ -32,12 +32,13 @@ internal static class DiskImageInspectionWorkerService
         if (request.AsSpan(0, 8).SequenceEqual("VSGPREQ1"u8))
         {
             _ = DiskGptInspectionProtocol.DecodeRequest(request);
-            return (request, true);
+            return (request, true, DiskImageInspectionProtocol.MinimumInspectionSeconds);
         }
 
         var facts = DiskImageInspectionProtocol.DecodeRequest(request);
-        deadline.CancelAfter(DiskImageInspectionProtocol.ImageInspectionLimit(facts.Payload));
-        return (request, false);
+        var limits = DiskImageInspectionProtocol.ImageInspectionLimits(facts.Payload);
+        deadline.CancelAfter(limits.WallTime);
+        return (request, false, limits.CpuSeconds);
     }
 
     private static async Task<byte[]> InspectGptAsync(Stream input,Stream output,byte[] request,CancellationToken token)
