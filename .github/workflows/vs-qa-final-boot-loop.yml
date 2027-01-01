@@ -30,7 +30,10 @@ jobs:
           test "$(uname -m)" = x86_64
           git merge-base --is-ancestor "$QA_SOURCE" HEAD
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf zstd tesseract-ocr cloud-image-utils gdisk e2fsprogs
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf zstd tesseract-ocr cloud-image-utils gdisk e2fsprogs acl
+          if test -c /dev/kvm && ! test -w /dev/kvm; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
           qa="$RUNNER_TEMP/vaultsync-boot-loop"
           mkdir -m 700 "$qa" "$qa/evidence"
           available="$(df --output=avail -B1 "$qa" | tail -1)"

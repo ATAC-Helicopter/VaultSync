@@ -179,14 +179,16 @@ class Guest:
 def virtio(path, *, fmt="raw", readonly=False, serial=None):
     if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(ROOT):
         raise ValueError(f"Refusing disk input outside the disposable regular-file workspace: {path}")
-    value = f"file={path},format={fmt},if=virtio"
+    identifier = re.sub(r"[^a-zA-Z0-9]", "", path.stem)
+    value = f"file={path},format={fmt},if=none,id={identifier}"
+    device = f"virtio-blk-pci,drive={identifier}"
     if readonly:
         value += ",readonly=on"
     else:
         value += ",discard=unmap,detect-zeroes=unmap"
     if serial:
-        value += f",serial={serial}"
-    return ["-drive", value]
+        device += f",serial={serial}"
+    return ["-drive", value, "-device", device]
 
 
 def format_volume(path, capacity, uuid, mode, gid):
