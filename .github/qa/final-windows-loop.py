@@ -27,7 +27,7 @@ def answer_disk():
         f"if ((Get-FileHash -Algorithm SHA256 C:/VaultSyncQA/fixture.txt).Hash -eq '{FIXTURE_HASH}') "
         "{ Write-Host 'VAULTSYNC NTFS BOOT VERIFIED'; Start-Sleep -Seconds 180 } else { throw 'fixture mismatch' }"
     )
-    setup = powershell(
+    setup_command = powershell(
         "powercfg.exe -hibernate off; "
         "New-Item C:/VaultSyncQA -ItemType Directory -Force | Out-Null; "
         f"[IO.File]::WriteAllText('C:/VaultSyncQA/fixture.txt', '{MARKER}', [Text.Encoding]::ASCII); "
@@ -38,6 +38,8 @@ def answer_disk():
     password = secrets.token_hex(18) + "aQ3"
     folder = ROOT / "answer"
     folder.mkdir(mode=0o700)
+    (folder / "vs-qa.cmd").write_bytes(("@echo off\r\n" + setup_command + "\r\n").encode("ascii"))
+    setup = r"cmd.exe /c for %d in (D E F G H I) do @if exist %d:\vs-qa.cmd call %d:\vs-qa.cmd"
     answer = folder / "Autounattend.xml"
     base = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
     answer.write_text(f"""<?xml version="1.0" encoding="utf-8"?>
