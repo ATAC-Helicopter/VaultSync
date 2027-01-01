@@ -13,7 +13,7 @@ jobs:
     if: github.repository == 'ATAC-Helicopter/VaultSync'
     name: Windows LTSC x64 offline capture, graphical restore and target-only boot
     runs-on: ubuntu-24.04
-    timeout-minutes: 85
+    timeout-minutes: 105
     env:
       QA_SOURCE: 23a8386b5d1fb3a7b78544d6302716206a1c03ac
     steps:

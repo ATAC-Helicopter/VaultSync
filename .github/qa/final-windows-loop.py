@@ -113,7 +113,7 @@ def prepare_windows():
     for label, path, port in (("install", windows, 1), ("answer", answer, 2)):
         optical += ["-drive", f"if=none,id={label},file={path},media=cdrom,format=raw,readonly=on",
                     "-device", f"ide-cd,drive={label},bus=ide.{port}"]
-    with qa.Guest("windows-setup", sata + optical, boot_order="d", firmware=vars_file) as guest:
+    with qa.Guest("windows-setup", sata + optical, boot_order="d", firmware=vars_file, windows=True) as guest:
         try:
             guest.wait_screen("any-key", r"press any key.*boot", 35)
             guest.key("ret")
@@ -122,9 +122,9 @@ def prepare_windows():
         if guest.process.wait(timeout=1100) != 0:
             raise RuntimeError("Windows Setup did not complete its initial stage")
     for attempt in range(4):
-        with qa.Guest(f"windows-provision-{attempt}", sata + optical, firmware=vars_file) as guest:
+        with qa.Guest(f"windows-provision-{attempt}", sata + optical, firmware=vars_file, windows=True) as guest:
             try:
-                guest.wait_screen("source-ready", r"VAULTSYNC NTFS SOURCE READY", 420)
+                guest.wait_screen("source-ready", r"VAULTSYNC NTFS SOURCE READY", 1500)
             except RuntimeError:
                 if guest.process.poll() == 0:
                     continue
@@ -148,7 +148,7 @@ def main():
         raise RuntimeError("The sealed Windows source fixture is required")
     target, original, count = qa.recover(source, WIN_SIZE)
     # A new UEFI variable store and a single SATA disk. No recovery, source or installer is attached.
-    with qa.Guest("windows-restored-target-only", sata_disk(target, "raw")) as guest:
+    with qa.Guest("windows-restored-target-only", sata_disk(target, "raw"), windows=True) as guest:
         guest.wait_screen("marker-verified", r"VAULTSYNC NTFS BOOT VERIFIED", 360)
         guest.shutdown()
     receipt = {"profile": "uefi-gpt-ntfs-512", "sourceCommit": "23a8386b5d1fb3a7b78544d6302716206a1c03ac",

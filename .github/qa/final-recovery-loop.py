@@ -4,6 +4,7 @@ import contextlib
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import runpy
@@ -33,7 +34,7 @@ def sha(path: Path):
 
 
 class Guest:
-    def __init__(self, name, drives, *, boot_order="c", firmware=None):
+    def __init__(self, name, drives, *, boot_order="c", firmware=None, windows=False):
         self.name = name
         self.qmp = ROOT / (name + ".sock")
         self.serial = EVIDENCE / (name + ".serial")
@@ -41,9 +42,12 @@ class Guest:
         vars_path = firmware or ROOT / (name + ".vars")
         if not vars_path.exists():
             shutil.copyfile(f"{DRIVERS}/OVMF_VARS_4M.fd", vars_path)
-        accelerator = "kvm:tcg"
+        kvm = os.access("/dev/kvm", os.R_OK | os.W_OK)
+        accelerator = "kvm" if kvm else "tcg"
+        memory, cores = ("5120", "4") if windows else ("3072", "2")
+        cpu = ["-cpu", "host"] if kvm and windows else []
         self.command = ["qemu-system-x86_64", "-machine", f"q35,accel={accelerator}",
-            "-m", "3072", "-smp", "2", "-no-reboot", "-nic", "none", "-display", "none", "-vga", "std",
+            "-m", memory, "-smp", cores, *cpu, "-no-reboot", "-nic", "none", "-display", "none", "-vga", "std",
             "-device", "qemu-xhci", "-device", "usb-tablet",
             "-drive", f"if=pflash,format=raw,readonly=on,file={DRIVERS}/OVMF_CODE_4M.fd",
             "-drive", f"if=pflash,format=raw,file={vars_path}",
