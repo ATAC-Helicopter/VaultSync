@@ -33,6 +33,8 @@ def answer_disk():
         "powercfg.exe -hibernate off; "
         "New-Item C:/VaultSyncQA -ItemType Directory -Force | Out-Null; "
         f"[IO.File]::WriteAllText('C:/VaultSyncQA/fixture.txt', '{MARKER}', [Text.Encoding]::ASCII); "
+        "Set-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run' -Name VaultSyncQa "
+        "-Value 'cmd.exe /c C:\\VaultSyncQA\\verify.cmd'; "
         "Write-Host 'VAULTSYNC NTFS SOURCE READY'; Start-Sleep -Seconds 18; shutdown.exe /s /t 0"
     )
     # This generated account exists only inside the disposable, networkless VM.
@@ -142,19 +144,27 @@ def observe_source_guest(guest):
 
 
 def verify_windows_boot(label, disk, fmt):
+    marker = "VAULTSYNC NTFS BOOT VERIFIED"
     # The Windows guest has one disk and a new UEFI variable store.
     with qa.Guest(label, sata_disk(disk, fmt), windows=True) as guest:
-        guest.wait_screen("desktop", r"Recycle\s+Bin|Windows 10 Enterprise LTSC Evaluation", 480)
-        guest.key("meta_l", "r")
-        guest.wait_screen("run-dialog", r"Type the name of a program|folder, document", 25)
-        command = r"C:\VaultSyncQA\verify.cmd".lower()
-        for char in command:
-            if char == ":":
-                guest.key("shift", "semicolon")
-            else:
-                guest.key({"\\": "backslash", ".": "dot"}.get(char, char))
-        guest.key("ret")
-        guest.wait_screen("marker-verified", r"VAULTSYNC NTFS BOOT VERIFIED", 120)
+        observed = guest.wait_screen("desktop", rf"Recycle\s*Bin|{marker}", 480)
+        if marker not in observed.upper():
+            try:
+                guest.wait_screen("marker-verified", marker, 80)
+            except RuntimeError:
+                if guest.process.poll() is not None:
+                    raise
+                # Explorer and its desktop may appear after the edition watermark.
+                guest.key("meta_l", "r")
+                guest.wait_screen("run-dialog", r"Type the name of a program|folder, document", 30)
+                command = r"C:\VaultSyncQA\verify.cmd".lower()
+                for char in command:
+                    if char == ":":
+                        guest.key("shift", "semicolon")
+                    else:
+                        guest.key({"\\": "backslash", ".": "dot"}.get(char, char))
+                guest.key("ret")
+                guest.wait_screen("marker-verified", marker, 120)
         if guest.process.wait(timeout=120) != 0:
             raise RuntimeError("The Windows fixture did not shut down cleanly")
 

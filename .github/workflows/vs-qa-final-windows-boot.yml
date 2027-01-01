@@ -2,7 +2,7 @@ name: Qualify the corrected Windows recovery path
 
 on:
   push:
-    branches: [qa/1.9.0-windows-boot-marker]
+    branches: [qa/1.9.0-windows-marker-ready]
 
 permissions:
   contents: read
