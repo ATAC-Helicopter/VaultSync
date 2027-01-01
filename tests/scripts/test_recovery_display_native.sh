@@ -13,7 +13,7 @@ if [[ $(dirname -- "$out") != "$(realpath -- "$RUNNER_TEMP")" || -e "$out" || -L
     exit 2
 fi
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-mkdir -m 700 -- "$out" "$out/dev"
+mkdir -m 700 -- "$out" "$out/dev" "$out/reports"
 cd -- "$repo"
 source_sha=$(git rev-parse HEAD)
 gcc -std=c11 -g -O0 -Wall -Wextra -Werror --coverage -fprofile-abs-path "-DSOURCE_COMMIT=\"$source_sha\"" \
@@ -27,6 +27,6 @@ sudo -n unshare --mount --propagation private --pid --fork --mount-proc \
         test "$(stat -c "%d:%i" /dev)" = "$(stat -c "%d:%i" "$2/dev")"
         "$2/recovery-display-fixture"
     ' bash "$host_mount_namespace" "$out"
-cd -- "$out"
-gcov -b -c recovery-display-fixture-recovery_display_fixture.gcno
+cd -- "$out/reports"
+gcov -b -c "$out/recovery-display-fixture-recovery_display_fixture.gcno"
 test -s display-launch.c.gcov
