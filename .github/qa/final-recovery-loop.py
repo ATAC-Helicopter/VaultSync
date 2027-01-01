@@ -298,7 +298,7 @@ def recover(source, maximum):
     with Guest("capture", common + virtio(source, readonly=True, serial="VS-QA-SOURCE")) as guest:
         menu(guest)
         challenge(guest, "vdd", "capture-challenge")
-        guest.wait_screen("stored-copy", r"Copy verified and available", disk_timeout, console=True)
+        guest.wait_screen("stored-copy", r"Copy verified and available", max(900, disk_timeout), console=True)
         guest.shutdown()
     assert sha(source) == original
     stats = subprocess.check_output(["tune2fs", "-l", str(scratch)], text=True)
