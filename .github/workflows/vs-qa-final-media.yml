@@ -1,0 +1,148 @@
+name: 1.9.0 final-media QA
+
+on:
+  push:
+    branches: [qa/1.9.0-boot-media-23a8386b]
+
+permissions:
+  contents: read
+
+env:
+  QA_SOURCE: 23a8386b5d1fb3a7b78544d6302716206a1c03ac
+
+jobs:
+  offline-media:
+    if: github.repository == 'ATAC-Helicopter/VaultSync'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.QA_SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.405
+      - name: Prepare disposable x64 build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$QA_SOURCE"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends podman uidmap fuse-overlayfs slirp4netns gdisk dosfstools mtools uuid-runtime qemu-system-x86 ovmf zstd tesseract-ocr
+          df -h "$RUNNER_TEMP"
+          podman info --format '{{.Host.Security.Rootless}}'
+      - name: Build and inventory the pinned offline Debian root
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa="$RUNNER_TEMP/vaultsync-final-media"
+          mkdir -m 700 "$qa" "$qa/inputs" "$qa/evidence" "$qa/assets"
+          image="$(sed -n 's/^FROM //p' packaging/recovery/Debian.Containerfile)"
+          podman pull "$image"
+          podman build --pull never --volume /etc/ssl/certs/ca-certificates.crt:/run/build-ca.pem:ro \
+            -t localhost/vaultsync-final-media -f packaging/recovery/Debian.Containerfile packaging/recovery
+          podman image inspect localhost/vaultsync-final-media --format '{{.Id}}' > "$qa/image-id"
+          id="$(cat "$qa/image-id")"
+          id="${id#sha256:}"
+          printf '%s\n' "$id" > "$qa/image-id"
+          podman run --rm --pull never --network none "$id" cat /usr/share/vaultsync-recovery-packages.tsv > "$qa/evidence/debian-packages.tsv"
+          podman run --rm --pull never --network none "$id" cat /usr/lib/systemd/systemd > "$qa/inputs/systemd"
+          podman run --rm --pull never --network none "$id" cat /usr/lib/xorg/Xorg > "$qa/inputs/Xorg"
+          chmod 755 "$qa/inputs/systemd" "$qa/inputs/Xorg"
+      - name: Assemble capture and graphical restore from the protected source
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa="$RUNNER_TEMP/vaultsync-final-media"
+          for app in RecoveryHost RecoveryController DiskWorker; do
+            payload="$qa/$app"
+            dotnet publish "src/VaultSync.$app/VaultSync.$app.csproj" -c Release -r linux-x64 --self-contained true -m:1 \
+              -warnaserror -p:SourceRevisionId="$QA_SOURCE" -o "$payload"
+            python3 scripts/runtime_pack_audit.py --runtimeconfig "$payload/VaultSync.$app.runtimeconfig.json"
+          done
+          for role in controller display; do
+            cc -std=c11 -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=3 \
+              "-DSOURCE_COMMIT=\"$QA_SOURCE\"" "src/VaultSync.RecoveryHost/Native/$role-launch.c" \
+              -Wl,-z,relro,-z,now -o "$qa/inputs/recovery-$role-launch"
+          done
+          stage=(--host-dir "$qa/RecoveryHost" --controller-dir "$qa/RecoveryController" --reader-dir "$qa/DiskWorker" \
+            --launcher "$qa/inputs/recovery-controller-launch" --systemd "$qa/inputs/systemd" \
+            --source-commit "$QA_SOURCE" --console-culture en)
+          python3 scripts/stage_recovery_host.py "${stage[@]}" --controller-mode capture --output "$qa/installation"
+          python3 scripts/stage_recovery_host.py "${stage[@]}" --controller-mode graphical --output "$qa/restore-installation" \
+            --display-launcher "$qa/inputs/recovery-display-launch" --xorg "$qa/inputs/Xorg"
+          scratch="$(uuidgen)"
+          export_id="$(uuidgen)"
+          printf '%s\n' "$scratch" > "$qa/evidence/scratch-uuid"
+          printf '%s\n' "$export_id" > "$qa/evidence/export-uuid"
+          printf '%s\n' "$QA_SOURCE" > "$qa/evidence/source.txt"
+          script="$GITHUB_WORKSPACE/packaging/recovery/build-debian-media.sh"
+          cd "$qa"
+          bash "$script" "$(cat image-id)" "$scratch" "$export_id" | tee evidence/build.log
+          sha256sum recovery.raw > evidence/media.sha256
+          cp installation/recovery.installation.json evidence/capture-installation.json
+          cp restore-installation/recovery.installation.json evidence/restore-installation.json
+      - name: Boot the exact media on an offline UEFI VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/vaultsync-final-media"
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
+          qemu-system-x86_64 -machine q35,accel=kvm:tcg -m 3072 -smp 2 -no-reboot -nic none -display none \
+            -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+            -drive if=pflash,format=raw,file=vars.fd \
+            -drive file=recovery.raw,format=raw,if=virtio,readonly=on \
+            -monitor unix:monitor.sock,server=on,wait=off > evidence/qemu.log 2>&1 &
+          qemu_pid=$!
+          trap 'kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" || true' EXIT
+          python3 - <<'PY'
+          from pathlib import Path
+          import socket
+          import subprocess
+          import time
+          menu = Path("evidence/uefi-menu.ppm")
+          deadline = time.monotonic() + 130
+          while time.monotonic() < deadline:
+              time.sleep(3)
+              with socket.socket(socket.AF_UNIX) as conn:
+                  conn.connect("monitor.sock")
+                  conn.sendall(f"screendump {menu}\n".encode())
+                  conn.settimeout(2)
+                  conn.recv(4096)
+              if not menu.exists():
+                  continue
+              screen = subprocess.check_output(["tesseract", str(menu), "stdout"], stderr=subprocess.DEVNULL, text=True)
+              Path("evidence/uefi-menu.txt").write_text(screen)
+              seen = screen.lower()
+              if "create disk image" in seen and "restore disk image" in seen:
+                  print(screen)
+                  break
+          else:
+              raise SystemExit("The expected capture and restore boot menu did not appear")
+          PY
+      - name: Retain the generated media locally to Actions
+        if: ${{ success() || failure() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/vaultsync-final-media"
+          if test -f recovery.raw; then
+            zstd -T2 -3 --no-progress recovery.raw -o assets/recovery.raw.zst
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: final-recovery-media-23a8386b-evidence
+          path: ${{ runner.temp }}/vaultsync-final-media/evidence
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: final-recovery-media-23a8386b
+          path: ${{ runner.temp }}/vaultsync-final-media/assets/recovery.raw.zst
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: warn
