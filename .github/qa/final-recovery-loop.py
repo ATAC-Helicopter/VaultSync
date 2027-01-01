@@ -284,7 +284,9 @@ def recover(source, maximum):
     scratch, exported, target = (ROOT / name for name in ("scratch.raw", "export.raw", "target.raw"))
     for file, label, mode, gid in ((scratch, "scratch", "40700", 0), (exported, "export", "40750", 60999)):
         uuid = (ROOT / f"media-evidence/{label}-uuid").read_text().strip()
-        format_volume(file, size + (2 << 30), uuid, mode, gid)
+        # Capture keeps the original on scratch. Restore needs room for another full image.
+        capacity = (2 * size if label == "scratch" else size) + (2 << 30)
+        format_volume(file, capacity, uuid, mode, gid)
     with target.open("xb") as stream:
         stream.truncate(size)
     common = (virtio(MEDIA, readonly=True, serial="VS-QA-MEDIA")
@@ -295,6 +297,14 @@ def recover(source, maximum):
         guest.wait_screen("stored-copy", r"Copy verified and available", disk_timeout, console=True)
         guest.shutdown()
     assert sha(source) == original
+    stats = subprocess.check_output(["tune2fs", "-l", str(scratch)], text=True)
+    free_blocks = int(re.search(r"^Free blocks:\s+(\d+)$", stats, re.M)[1])
+    block_size = int(re.search(r"^Block size:\s+(\d+)$", stats, re.M)[1])
+    free_bytes = free_blocks * block_size
+    (EVIDENCE / "scratch-capacity.txt").write_text(
+        f"restore image bytes: {size}\nscratch available bytes after capture: {free_bytes}\n")
+    if free_bytes < size + (16 << 20):
+        raise RuntimeError("The disposable ext4 scratch is too small after capture")
     with Guest("restore", common + virtio(target, serial="VS-QA-TARGET"), video="virtio") as guest:
         menu(guest, restore=True)
         screen = guest.wait_screen("images", r"\b[0-9a-f]{8}\b.*bytes", 120)
@@ -305,7 +315,7 @@ def recover(source, maximum):
         guest.click("Continue")
         guest.words()
         shutil.copyfile(guest.ppm, EVIDENCE / "restore-after-continue.ppm")
-        guest.wait_screen("target", r"Choose destination disk", 380)
+        guest.wait_screen("target", r"Choose destination disk", 3 * disk_timeout)
         guest.click("vdd")
         guest.click("Continue")
         guest.wait_screen("review", r"Acknowledge review", 60)
