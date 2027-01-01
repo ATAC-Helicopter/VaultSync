@@ -39,6 +39,8 @@ jobs:
           available="$(df --output=avail -B1 "$qa" | tail -1)"
           test "$available" -ge "$((32 * 1024 * 1024 * 1024))"
           cd "$qa"
+          curl --retry 2 --fail --location --max-time 60 https://raw.githubusercontent.com/torvalds/linux/v6.12/lib/fonts/font_8x16.c -o linux-font-8x16.c
+          printf '%s\n' '786c901bd04e74ad7c81627146df2384622e874cea4b3bb76c2e4b35be4af2e6  linux-font-8x16.c' | sha256sum -c -
           curl --retry 2 --fail --location --max-time 420 \
             https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2 -o debian.qcow2
           printf '%s\n' '4fdebd4ab7a53cbda68137f4831551c8d64b0560ec406506bce3d4ecd515b75353ded910e9eb051144d2ef2b4e74d05221c2e6eb5c5b29dcdc9e30ffb88d9ab4  debian.qcow2' | sha512sum -c -

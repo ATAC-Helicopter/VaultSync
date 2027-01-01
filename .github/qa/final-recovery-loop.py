@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import shutil
 import socket
 import subprocess
@@ -18,6 +19,7 @@ MEDIA = ROOT / "media/recovery.raw"
 SECTORS = 512
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 MARKER = "VAULTSYNC-LINUX-FIXTURE-23A8386B"
+console_rows = runpy.run_path(str(Path(__file__).with_name("vt-console-qa.py")))["console_rows"]
 DRIVERS = "/usr/share/OVMF"
 
 
@@ -119,7 +121,7 @@ class Guest:
                 raise RuntimeError(f"{self.name} exited while waiting for {label}")
             if console:
                 self.rpc("screendump", {"filename": str(self.ppm)})
-                data = subprocess.check_output(["tesseract", str(self.ppm), "stdout", "--psm", "6"], stderr=subprocess.DEVNULL, text=True)
+                data = "\n".join(console_rows(self.ppm, ROOT / "linux-font-8x16.c"))
             else:
                 words = self.words()
                 data = " ".join(row["text"] for row in words)
