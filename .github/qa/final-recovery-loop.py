@@ -279,7 +279,8 @@ def recover(source, maximum):
         format_volume(file, size + (2 << 30), uuid, mode, gid)
     with target.open("xb") as stream:
         stream.truncate(size)
-    common = virtio(MEDIA, readonly=True) + virtio(scratch) + virtio(exported)
+    common = (virtio(MEDIA, readonly=True, serial="VS-QA-MEDIA")
+              + virtio(scratch, serial="VS-QA-SCRATCH") + virtio(exported, serial="VS-QA-EXPORT"))
     with Guest("capture", common + virtio(source, readonly=True, serial="VS-QA-SOURCE")) as guest:
         menu(guest)
         challenge(guest, "vdd", "capture-challenge")
