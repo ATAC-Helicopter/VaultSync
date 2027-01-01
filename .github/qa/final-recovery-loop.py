@@ -4,6 +4,7 @@ import contextlib
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import runpy
@@ -33,16 +34,18 @@ def sha(path: Path):
 
 
 class Guest:
-    def __init__(self, name, drives, *, boot_order="c"):
+    def __init__(self, name, drives, *, boot_order="c", video="std"):
         self.name = name
         self.qmp = ROOT / (name + ".sock")
         self.serial = EVIDENCE / (name + ".serial")
         self.ppm = ROOT / (name + ".ppm")
         vars_path = ROOT / (name + ".vars")
         shutil.copyfile(f"{DRIVERS}/OVMF_VARS_4M.fd", vars_path)
-        accelerator = "kvm:tcg"
+        kvm = os.access("/dev/kvm", os.R_OK | os.W_OK)
+        accelerator = "kvm" if kvm else "tcg"
+        cpu = ["-cpu", "host"] if kvm else []
         self.command = ["qemu-system-x86_64", "-machine", f"q35,accel={accelerator}",
-            "-m", "3072", "-smp", "2", "-no-reboot", "-nic", "none", "-display", "none", "-vga", "std",
+            "-m", "3072", "-smp", "2", *cpu, "-no-reboot", "-nic", "none", "-display", "none", "-vga", video,
             "-device", "qemu-xhci", "-device", "usb-tablet",
             "-drive", f"if=pflash,format=raw,readonly=on,file={DRIVERS}/OVMF_CODE_4M.fd",
             "-drive", f"if=pflash,format=raw,file={vars_path}",
@@ -287,7 +290,7 @@ def linux_loop():
         guest.wait_screen("stored-copy", r"Copy verified and available", 480, console=True)
         guest.shutdown()
     assert sha(source) == original
-    with Guest("restore", common + virtio(target, serial="VS-LINUX-TARGET")) as guest:
+    with Guest("restore", common + virtio(target, serial="VS-LINUX-TARGET"), video="virtio") as guest:
         menu(guest, restore=True)
         guest.wait_screen("images", r"Image .*bytes", 120)
         guest.click("Image")
