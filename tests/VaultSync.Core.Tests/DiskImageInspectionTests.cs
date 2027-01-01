@@ -56,6 +56,28 @@ public sealed class DiskImageInspectionTests
     }
 
     [Fact]
+    public async Task DefaultInspectionBudgetStillRequiresAnAdmittedWorker()
+    {
+        if (!LinuxInventoryWorkerPeerChannel.Supported) return;
+        var directory = Directory.CreateTempSubdirectory("vaultsync-inspection-");
+        try
+        {
+            string worker = Path.Combine(directory.FullName, "VaultSync.DiskWorker");
+            await File.WriteAllTextAsync(worker, "not an admitted worker");
+            using var metadata = new MemoryStream(new byte[64], writable: false);
+            using var payload = new MemoryStream(new byte[512], writable: false);
+
+            var result = await DiskImageInspectionWorkerClient.InspectAsync(metadata, payload, worker, timeout: null);
+
+            Assert.Equal(DiskImageInspectionWorkerOutcome.Unavailable, result.Outcome);
+            Assert.Null(result.Observation);
+            Assert.Equal(0, metadata.Position);
+            Assert.Equal(0, payload.Position);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void MemoryBudgetsIncludeExistingRuntimeReservationsWithoutUnboundedGrowth()
     {
         var limits=LinuxImageInspectionSandbox.MemoryLimits(4*1024*1024,700*1024);

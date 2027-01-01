@@ -77,6 +77,11 @@ The builder takes the explicitly selected scratch and export filesystem UUIDs
 from the operator. Check that they identify the dedicated, separate volumes
 and each occurs once among the attached disks. Prepare scratch and export
 ownership and permissions as documented in [offline capture](RECOVERY_CAPTURE_1.9.md).
+When reusing scratch after capture, allow for its retained original plus a
+full staged copy of the image being restored. Before starting restore, verify
+that scratch still has at least the full image capacity and space for filesystem
+overhead, metadata and the restore journal. The verified export copy occupies
+its own volume.
 Use a private directory with the trusted `installation/` from
 `scripts/stage_recovery_host.py`. For both operations on one medium, stage
 `installation/` in `capture` mode and `restore-installation/` in
