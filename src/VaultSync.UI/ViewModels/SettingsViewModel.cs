@@ -70,6 +70,7 @@ namespace VaultSync.UI
         private string _backupLocationPath = string.Empty;
         private bool _useAdvancedDestinations = false;
         private bool _useBackupCompression = false;
+        private BackupArchiveCompression _archiveCompression;
         private bool _useRsyncDelta = false;
         private bool _useIncrementalBackups = false;
         private bool _verifyBackupsAfterCreate = true;
@@ -89,6 +90,7 @@ namespace VaultSync.UI
         private string _quietHoursEnd = DefaultQuietHoursEnd;
         private string _backupLocationStatus = string.Empty;
         private bool _backupEncryptionEnabled = false;
+        private BackupProtectionFormat _backupProtectionFormat;
         private bool _backupEncryptionAllowSessionFallback = false;
         private int _backupEncryptionOpenUnlockTimeoutMinutes = 10;
         private string _backupEncryptionKeyRef = string.Empty;
@@ -550,6 +552,9 @@ namespace VaultSync.UI
                 nameof(BackupLocationPath),
                 nameof(UseAdvancedDestinations),
                 nameof(UseBackupCompression),
+                nameof(BackupFormatIndex),
+                nameof(ArchiveCompressionIndex),
+                nameof(BackupProtectionIndex),
                 nameof(UseRsyncDelta),
                 nameof(UseIncrementalBackups),
                 nameof(VerifyBackupsAfterCreate),
@@ -737,6 +742,7 @@ namespace VaultSync.UI
                 _localizationService.SetLanguage(_selectedLanguageCode);
 
                 _projectsRootPath      = cfg.ProjectsRoot ?? "";
+                LoadLocations(cfg);
                 _resumeLastSession     = cfg.ResumeLastSession;
                 _showWindowOnTrayActions = cfg.Behavior.ShowWindowOnTrayActions;
                 _showTrayIcon            = cfg.Behavior.ShowTrayIcon;
@@ -756,6 +762,7 @@ namespace VaultSync.UI
                 ? (cfg.Backups.Location ?? string.Empty)
                 : cfg.Backups.BackupRoot;
             _useBackupCompression      = cfg.Backups.UseCompression;
+            _archiveCompression = cfg.Backups.ArchiveCompression;
             _useRsyncDelta             = cfg.Backups.UseRsyncDelta;
             _useIncrementalBackups     = cfg.Backups.UseIncrementalBackups;
             _verifyBackupsAfterCreate  = cfg.Backups.VerifyAfterCreate;
@@ -774,6 +781,7 @@ namespace VaultSync.UI
             _quietHoursStart           = NormalizeTimeOfDay(cfg.Backups.QuietHoursStart, DefaultQuietHoursStart);
             _quietHoursEnd             = NormalizeTimeOfDay(cfg.Backups.QuietHoursEnd, DefaultQuietHoursEnd);
             _backupEncryptionEnabled   = cfg.Backups.Encryption.Enabled;
+            _backupProtectionFormat = cfg.Backups.Encryption.Format;
             _backupEncryptionAllowSessionFallback = cfg.Backups.Encryption.AllowSessionFallback;
             _backupEncryptionOpenUnlockTimeoutMinutes = ClampInt(cfg.Backups.Encryption.OpenUnlockTimeoutMinutes, 1, 240, 10);
             _backupEncryptionKeyRef = cfg.Backups.Encryption.KeyRef ?? string.Empty;
@@ -821,6 +829,7 @@ namespace VaultSync.UI
             _enableVerboseLogging      = cfg.Advanced.VerboseLogging;
             _saveVerboseLogs           = cfg.Advanced.SaveVerboseLogs;
             _crashReportAssistanceEnabled = cfg.Advanced.CrashReportAssistanceEnabled;
+            ProductDiagnostics.ConsentChanged += () => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(AutomaticDiagnosticsEnabled)));
             _checkForUpdatesOnStartup  = cfg.Advanced.CheckUpdates;
             _updateCheckIntervalMinutes = ClampInt(cfg.Advanced.UpdateCheckIntervalMinutes, 15, 10080, 120);
             _betaChannelEnabled         = cfg.Advanced.BetaChannelEnabled;
@@ -1032,6 +1041,7 @@ namespace VaultSync.UI
             cfg.Backups.BackupRoot = nextBackupRoot;
             cfg.Backups.Location   = cfg.Backups.BackupRoot;
             cfg.Backups.UseCompression              = UseBackupCompression;
+            cfg.Backups.ArchiveCompression = _archiveCompression;
             cfg.Backups.UseRsyncDelta               = UseRsyncDelta;
             cfg.Backups.UseIncrementalBackups       = UseIncrementalBackups;
             cfg.Backups.VerifyAfterCreate           = VerifyBackupsAfterCreate;
@@ -1050,6 +1060,7 @@ namespace VaultSync.UI
             cfg.Backups.QuietHoursStart             = NormalizeTimeOfDay(QuietHoursStart, DefaultQuietHoursStart);
             cfg.Backups.QuietHoursEnd               = NormalizeTimeOfDay(QuietHoursEnd, DefaultQuietHoursEnd);
             cfg.Backups.Encryption.Enabled          = BackupEncryptionEnabled;
+            cfg.Backups.Encryption.Format = _backupProtectionFormat;
             cfg.Backups.Encryption.AllowSessionFallback = BackupEncryptionAllowSessionFallback;
             cfg.Backups.Encryption.OpenUnlockTimeoutMinutes = ClampInt(BackupEncryptionOpenUnlockTimeoutMinutes, 1, 240, 10);
             cfg.Backups.Encryption.KeyRef = string.IsNullOrWhiteSpace(_backupEncryptionKeyRef)
@@ -1754,6 +1765,29 @@ namespace VaultSync.UI
             set => SetField(ref _useBackupCompression, value);
         }
 
+        public int BackupFormatIndex
+        {
+            get => UseBackupCompression ? 1 : 0;
+            set
+            {
+                if (value is 0 or 1 && value != BackupFormatIndex)
+                {
+                    UseBackupCompression = value == 1;
+                    OnPropertyChanged(nameof(BackupFormatIndex));
+                }
+            }
+        }
+
+        public int ArchiveCompressionIndex
+        {
+            get => Enum.IsDefined(_archiveCompression) ? (int)_archiveCompression : 0;
+            set
+            {
+                if (Enum.IsDefined((BackupArchiveCompression)value))
+                    SetField(ref _archiveCompression, (BackupArchiveCompression)value);
+            }
+        }
+
         public bool UseRsyncDelta
         {
             get => _useRsyncDelta;
@@ -1897,6 +1931,21 @@ namespace VaultSync.UI
         {
             get => _backupEncryptionEnabled;
             set => SetField(ref _backupEncryptionEnabled, value);
+        }
+
+        public int BackupProtectionIndex
+        {
+            get => !BackupEncryptionEnabled ? 0 : _backupProtectionFormat == BackupProtectionFormat.PortableZipAes ? 2 : 1;
+            set
+            {
+                if (value is < 0 or > 2 || value == BackupProtectionIndex)
+                    return;
+
+                if (value != 0)
+                    _backupProtectionFormat = value == 2 ? BackupProtectionFormat.PortableZipAes : BackupProtectionFormat.VaultSync;
+                BackupEncryptionEnabled = value != 0;
+                OnPropertyChanged(nameof(BackupProtectionIndex));
+            }
         }
 
         public bool BackupEncryptionAllowSessionFallback
@@ -2258,6 +2307,37 @@ namespace VaultSync.UI
             get => _saveVerboseLogs;
             set => SetField(ref _saveVerboseLogs, value);
         }
+
+        public bool IsBetaDiagnostics => ProductDiagnostics.IsBeta;
+
+        public bool AutomaticDiagnosticsEnabled
+        {
+            get => ProductDiagnostics.Enabled;
+            set
+            {
+                if (value == ProductDiagnostics.Enabled) return;
+                if (!ProductDiagnostics.SetConsent(value))
+                    SaveStatus = L("Diagnostics.SaveFailed", "Could not save your choice. Sending is disabled. Check local storage permissions.");
+                OnPropertyChanged();
+            }
+        }
+
+        public ICommand DiagnosticPrivacyCommand { get; } = new RelayCommand(_ => ProductDiagnosticWindows.OpenPrivacy());
+
+        public bool InstallationActivityEnabled
+        {
+            get => App.InstallationActivity?.Enabled == true;
+            set
+            {
+                if (value == InstallationActivityEnabled) return;
+                if (App.InstallationActivity?.SetConsent(value) != true)
+                    SaveStatus = L("Diagnostics.SaveFailed", "Could not save your choice. Sending is disabled. Check local storage permissions.");
+                OnPropertyChanged();
+            }
+        }
+
+        public ICommand ReviewDiagnosticReportsCommand { get; } = new RelayCommand(_ =>
+            ProductDiagnosticWindows.ShowReview((Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow));
 
         public bool CrashReportAssistanceEnabled
         {
@@ -4851,6 +4931,11 @@ namespace VaultSync.UI
             cfg.Backups.QuietHoursEnd = NormalizeTimeOfDay(ReadString(backups, nameof(cfg.Backups.QuietHoursEnd), cfg.Backups.QuietHoursEnd), cfg.Backups.QuietHoursEnd);
             cfg.Backups.UseAdvancedDestinations = ReadBool(backups, nameof(cfg.Backups.UseAdvancedDestinations), cfg.Backups.UseAdvancedDestinations);
             cfg.Backups.UseCompression = ReadBool(backups, nameof(cfg.Backups.UseCompression), cfg.Backups.UseCompression);
+            if (Enum.TryParse(ReadString(backups, nameof(cfg.Backups.ArchiveCompression), string.Empty),
+                ignoreCase: true, out BackupArchiveCompression compression) && Enum.IsDefined(compression))
+            {
+                cfg.Backups.ArchiveCompression = compression;
+            }
             cfg.Backups.UseRsyncDelta = ReadBool(backups, nameof(cfg.Backups.UseRsyncDelta), cfg.Backups.UseRsyncDelta);
             cfg.Backups.UseIncrementalBackups = ReadBool(backups, nameof(cfg.Backups.UseIncrementalBackups), cfg.Backups.UseIncrementalBackups);
             cfg.Backups.UseFullSnapshotHash = ReadBool(backups, nameof(cfg.Backups.UseFullSnapshotHash), cfg.Backups.UseFullSnapshotHash);
@@ -4868,6 +4953,11 @@ namespace VaultSync.UI
         private static void ApplyImportableEncryptionSettings(JsonElement enc, AppConfig cfg)
         {
             cfg.Backups.Encryption.Enabled = ReadBool(enc, nameof(cfg.Backups.Encryption.Enabled), cfg.Backups.Encryption.Enabled);
+            if (Enum.TryParse(ReadString(enc, nameof(cfg.Backups.Encryption.Format), string.Empty),
+                ignoreCase: true, out BackupProtectionFormat format) && Enum.IsDefined(format))
+            {
+                cfg.Backups.Encryption.Format = format;
+            }
             cfg.Backups.Encryption.Algorithm = NormalizeImportedEncryptionAlgorithm(ReadString(enc, nameof(cfg.Backups.Encryption.Algorithm), cfg.Backups.Encryption.Algorithm), cfg.Backups.Encryption.Algorithm);
             cfg.Backups.Encryption.KdfProfile = NormalizeImportedKdfProfile(ReadString(enc, nameof(cfg.Backups.Encryption.KdfProfile), cfg.Backups.Encryption.KdfProfile), cfg.Backups.Encryption.KdfProfile);
             cfg.Backups.Encryption.KdfParamRef = NormalizeImportedKdfParamRef(ReadString(enc, nameof(cfg.Backups.Encryption.KdfParamRef), cfg.Backups.Encryption.KdfParamRef), cfg.Backups.Encryption.KdfParamRef);

@@ -50,6 +50,9 @@ public sealed class SnapshotExplorerService
         if (source.Kind == SnapshotExplorerSourceKind.EncryptedArchive)
             return new StoredContentEvidence(source.Kind, new Dictionary<string, StoredFileObservation>(), false, 0);
 
+        if (source.Kind == SnapshotExplorerSourceKind.Archive)
+            EnsureNoLinkedSourcePathComponents(backupRoot, source.Path);
+
         return source.Kind == SnapshotExplorerSourceKind.Archive
             ? await ReadArchiveEvidenceAsync(
                 source.Path,
@@ -693,8 +696,8 @@ public sealed class SnapshotExplorerService
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException($"Backup folder '{backupRoot}' does not exist.");
 
-        string encryptedArchivePath = Path.Combine(root, BackupArchiveCryptoService.EncryptedArchiveFileName);
-        if (File.Exists(encryptedArchivePath))
+        string? encryptedArchivePath = BackupArchiveCryptoService.FindEncryptedArchive(root);
+        if (encryptedArchivePath is not null)
             return new BackupSource(SnapshotExplorerSourceKind.EncryptedArchive, encryptedArchivePath);
 
         string archivePath = Path.Combine(root, BackupArchiveCryptoService.PlainArchiveFileName);

@@ -120,7 +120,6 @@ namespace VaultSync.UI.Services
         private const string ReleasesEndpointBase = "repos/ATAC-Helicopter/VaultSync/releases";
         private const int ReleasesPerPage = 10;
         private const int MaxReleasePages = 1;
-        private const string StableBranchName = "stable";
         private const string DevBranchName = "dev";
         private const int MaxReleaseManifestBytes = 1024 * 1024;
 
@@ -144,6 +143,7 @@ namespace VaultSync.UI.Services
                 CurrentVersion = currentVersion?.Trim() ?? string.Empty
             };
             List<GitHubRelease> releases = await FetchReleasesAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (releases == null || releases.Count == 0)
             {
                 Console.WriteLine("[Update] No releases returned from GitHub.");
@@ -287,7 +287,8 @@ namespace VaultSync.UI.Services
             for (int page = 1; page <= MaxReleasePages; page++)
             {
                 string endpoint = $"{ReleasesEndpointBase}?per_page={ReleasesPerPage}&page={page}";
-                ReleasePageResult result = await FetchReleasePageAsync(endpoint, cancellationToken).ConfigureAwait(false);
+                ReleasePageResult result = await FetchReleasePageAsync(s_httpClient, endpoint, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (result.UseCache)
                     return GetCachedReleases();
 
@@ -323,7 +324,8 @@ namespace VaultSync.UI.Services
             }
         }
 
-        private static async Task<ReleasePageResult> FetchReleasePageAsync(
+        internal static async Task<ReleasePageResult> FetchReleasePageAsync(
+            HttpClient httpClient,
             string endpoint,
             CancellationToken cancellationToken)
         {
@@ -339,7 +341,7 @@ namespace VaultSync.UI.Services
                 if (!string.IsNullOrWhiteSpace(cachedEtag))
                     request.Headers.IfNoneMatch.ParseAdd(cachedEtag);
 
-                using HttpResponseMessage response = await s_httpClient
+                using HttpResponseMessage response = await httpClient
                     .SendAsync(request, cancellationToken)
                     .ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.NotModified)
@@ -353,7 +355,7 @@ namespace VaultSync.UI.Services
                     .ConfigureAwait(false);
                 return new ReleasePageResult(releases, response.Headers.ETag?.Tag, UseCache: false);
             }
-            catch
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 return new ReleasePageResult(null, null, UseCache: false);
             }
@@ -371,17 +373,17 @@ namespace VaultSync.UI.Services
             }
         }
 
-        private sealed record ReleasePageResult(List<GitHubRelease>? Releases, string? ETag, bool UseCache);
+        internal sealed record ReleasePageResult(List<GitHubRelease>? Releases, string? ETag, bool UseCache);
 
-        private static GitHubRelease? SelectStableCandidate(List<GitHubRelease> releases)
-        {
-            GitHubRelease? stableBranch = releases
-                .Where(r => !r.Draft && !r.Prerelease && string.Equals(r.TargetCommitish, StableBranchName, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(r => r.PublishedAt ?? DateTime.MinValue)
-                .FirstOrDefault();
-
-            return stableBranch ?? releases.FirstOrDefault(r => !r.Draft && !r.Prerelease);
-        }
+        internal static GitHubRelease? SelectStableCandidate(List<GitHubRelease> releases) =>
+            releases
+                .Where(release => !release.Draft && !release.Prerelease &&
+                    string.IsNullOrEmpty(VersionHelper.GetPrereleaseLabel(release.TagName)))
+                .Select(release => (Release: release, Version: VersionHelper.TryParse(release.TagName)))
+                .Where(candidate => candidate.Version is not null)
+                .OrderByDescending(candidate => candidate.Version)
+                .ThenByDescending(candidate => candidate.Release.PublishedAt)
+                .FirstOrDefault().Release;
 
         private static GitHubRelease? SelectBetaCandidate(List<GitHubRelease> releases)
         {
@@ -420,7 +422,7 @@ namespace VaultSync.UI.Services
             return stableCandidate;
         }
 
-        private sealed class GitHubRelease
+        internal sealed class GitHubRelease
         {
             [JsonPropertyName("tag_name")]
             public string? TagName { get; set; }
@@ -641,35 +643,55 @@ namespace VaultSync.UI.Services
                     a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
             }
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                return FindMacInstallerAsset(assets);
+                return FindMacInstallerAsset(assets, RuntimeInformation.OSArchitecture);
             return RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
-                ? FindLinuxInstallerAsset(assets)
+                ? FindLinuxInstallerAsset(assets, RuntimeInformation.ProcessArchitecture,
+                    !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("APPIMAGE")),
+                    CanInstallDebianPackage())
                 : null;
         }
 
-        private static ReleaseManifestAsset? FindMacInstallerAsset(IReadOnlyCollection<ReleaseManifestAsset> assets)
+        internal static ReleaseManifestAsset? FindMacInstallerAsset(
+            IReadOnlyCollection<ReleaseManifestAsset> assets, Architecture architecture)
         {
-            string architectureMarker = RuntimeInformation.OSArchitecture == Architecture.Arm64
-                ? "macos-apple-silicon"
-                : "macos-intel";
-            return assets.FirstOrDefault(a =>
-                       a.Name is not null &&
-                       a.Name.Contains(architectureMarker, StringComparison.OrdinalIgnoreCase) &&
-                       a.Name.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
-                   ?? assets.FirstOrDefault(a =>
-                       a.Name is not null &&
-                       a.Name.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase));
+            string? architectureName = GetInstallerArchitecture(architecture);
+            return architectureName is null ? null : assets.FirstOrDefault(asset =>
+                string.Equals(asset.Platform, "macos", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(asset.Architecture, architectureName, StringComparison.OrdinalIgnoreCase) &&
+                asset.Name?.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase) == true);
         }
 
-        private static ReleaseManifestAsset? FindLinuxInstallerAsset(IReadOnlyCollection<ReleaseManifestAsset> assets)
+        internal static ReleaseManifestAsset? FindLinuxInstallerAsset(
+            IReadOnlyCollection<ReleaseManifestAsset> assets, Architecture architecture,
+            bool runningAsAppImage, bool canInstallDebianPackage)
         {
-            bool preferDebianPackage = ShouldPreferDebianPackage();
-            ReleaseManifestAsset? asset = preferDebianPackage ? FindLinuxAsset(assets, ".deb") : null;
-            return asset
-                   ?? FindLinuxAsset(assets, ".AppImage")
-                   ?? FindLinuxAsset(assets, ".tar.gz")
-                   ?? (preferDebianPackage ? null : FindLinuxAsset(assets, ".deb"));
+            string? architectureName = GetInstallerArchitecture(architecture);
+            if (architectureName is null)
+                return null;
+
+            ReleaseManifestAsset? FindAsset(string extension) => assets.FirstOrDefault(asset =>
+                string.Equals(asset.Platform, "linux", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(asset.Architecture, architectureName, StringComparison.OrdinalIgnoreCase) &&
+                asset.Name?.EndsWith(extension, StringComparison.OrdinalIgnoreCase) == true);
+
+            ReleaseManifestAsset? debian = canInstallDebianPackage ? FindAsset(".deb") : null;
+            return (runningAsAppImage ? null : debian)
+                   ?? FindAsset(".AppImage")
+                   ?? FindAsset(".tar.gz")
+                   ?? debian;
         }
+
+        private static string? GetInstallerArchitecture(Architecture architecture) => architecture switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.Arm64 => "arm64",
+            _ => null
+        };
+
+        private static bool CanInstallDebianPackage() =>
+            PatchInstallService.FindExecutable("apt-get") is not null &&
+            PatchInstallService.FindExecutable("pkexec") is not null &&
+            PatchInstallService.FindExecutable("dpkg") is not null;
 
         internal static bool TryGetTrustedReleaseAssetUri(string? value, out Uri? uri)
         {
@@ -708,52 +730,6 @@ namespace VaultSync.UI.Services
                 : null;
         }
 
-        private static ReleaseManifestAsset? FindLinuxAsset(IReadOnlyCollection<ReleaseManifestAsset> assets, string extension)
-        {
-            foreach (string suffix in GetLinuxAssetSuffixes())
-            {
-                ReleaseManifestAsset? asset = assets.FirstOrDefault(a =>
-                    a.Name is not null &&
-                    a.Name.Contains(suffix, StringComparison.OrdinalIgnoreCase) &&
-                    a.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
-                if (asset != null)
-                    return asset;
-            }
-
-            return assets.FirstOrDefault(a =>
-                a.Name is not null &&
-                a.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private static bool ShouldPreferDebianPackage()
-        {
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                return false;
-
-            if (File.Exists("/usr/bin/dpkg") || File.Exists("/bin/dpkg"))
-                return true;
-
-            try
-            {
-                const string osReleasePath = "/etc/os-release";
-                if (!File.Exists(osReleasePath))
-                    return false;
-
-                string osRelease = File.ReadAllText(osReleasePath);
-                return osRelease.Contains("ID=debian", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID=ubuntu", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID=zorin", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID_LIKE=debian", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID_LIKE=\"debian", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID_LIKE=ubuntu", StringComparison.OrdinalIgnoreCase) ||
-                       osRelease.Contains("ID_LIKE=\"ubuntu", StringComparison.OrdinalIgnoreCase);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         private static List<string> GetPlatformSuffixes()
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -780,15 +756,6 @@ namespace VaultSync.UI.Services
             {
                 Architecture.Arm64 => ["linux-arm64"],
                 _ => ["linux-x64"]
-            };
-        }
-
-        private static List<string> GetLinuxAssetSuffixes()
-        {
-            return RuntimeInformation.ProcessArchitecture switch
-            {
-                Architecture.Arm64 => ["linux-arm64", "arm64", "aarch64"],
-                _ => ["linux-x64", "x64", "x86_64", "amd64"]
             };
         }
 

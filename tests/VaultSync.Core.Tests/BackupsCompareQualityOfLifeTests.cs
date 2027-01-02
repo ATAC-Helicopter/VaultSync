@@ -15,6 +15,21 @@ namespace VaultSync.Core.Tests;
 public sealed class BackupsCompareQualityOfLifeTests
 {
     [Fact]
+    public void InconclusiveVerificationClearsAnyPreviousDeleteTarget()
+    {
+        var viewModel = new BackupsViewModel();
+        viewModel.ShowVerificationFailure("previous", "Project");
+        Assert.True(viewModel.CanDeleteVerificationFailedBackup);
+
+        viewModel.ShowVerificationFailure(null, "Project", "The backup could not be read.");
+
+        Assert.True(viewModel.IsVerificationPopupOpen);
+        Assert.Equal("The backup could not be read.", viewModel.VerificationPopupMessage);
+        Assert.Null(viewModel.VerificationFailedBackupId);
+        Assert.False(viewModel.CanDeleteVerificationFailedBackup);
+    }
+
+    [Fact]
     public void SelectingFirstRestorePointSuggestsNearestPointFromSameProject()
     {
         var viewModel = new BackupsViewModel();

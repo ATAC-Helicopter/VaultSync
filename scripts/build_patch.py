@@ -134,31 +134,33 @@ def qualify_previous_versions(
     current_paths: set[str],
     workspace: Path,
     skip_incompatible_bases: bool,
+    require_primary_reference: bool = False,
 ) -> list[str]:
-    qualified = [previous_versions[0]]
+    primary = previous_versions[0]
+    qualified = [] if require_primary_reference else [primary]
     references = {
         version.strip().casefold(): path
         for version, path in (base_manifests or {}).items()
         if version.strip()
     }
-    for additional_base in previous_versions[1:]:
-        reference = references.get(additional_base.casefold())
+    bases_to_check = previous_versions if require_primary_reference else previous_versions[1:]
+    for base in bases_to_check:
+        label = "Primary" if base == primary else "Additional"
+        reference = references.get(base.casefold())
         if reference is None:
-            raise ValueError(
-                f"Additional base {additional_base} requires a reference patch manifest."
-            )
-        obsolete_paths = load_manifest_paths(reference, workspace, additional_base) - current_paths
+            raise ValueError(f"{label} base {base} requires a reference patch manifest.")
+        obsolete_paths = load_manifest_paths(reference, workspace, base) - current_paths
         if not obsolete_paths:
-            qualified.append(additional_base)
+            qualified.append(base)
             continue
 
         sample = ", ".join(sorted(obsolete_paths)[:3])
         message = (
-            f"Additional base {additional_base} is not overlay-safe; "
+            f"{label} base {base} is not overlay-safe; "
             f"the target omits {len(obsolete_paths)} managed file(s): {sample}. "
             "Use the full installer for this base."
         )
-        if not skip_incompatible_bases:
+        if base == primary or not skip_incompatible_bases:
             raise ValueError(message)
         print(f"Skipping {message}")
     return qualified
@@ -223,6 +225,7 @@ def build_patch(
         current_paths,
         workspace,
         skip_incompatible_bases,
+        require_primary_reference=normalize_version_identity(target) == "1.9.0",
     )
     files = write_patch_archive(paths, base_dir, out_zip, workspace, platform)
     safe_out_zip = ensure_output_file(out_zip, workspace, suffix=".zip")
@@ -252,7 +255,7 @@ def main() -> None:
         action="append",
         default=[],
         metavar="VERSION=PATH",
-        help="Reference manifest proving an additional base has no obsolete managed files.",
+        help="Reference manifest proving a base has no obsolete managed files. Required for the primary 1.9.0 base.",
     )
     parser.add_argument(
         "--skip-incompatible-bases",

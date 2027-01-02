@@ -1,17 +1,90 @@
 # What's New
 
+## [1.9.0] — Stable candidate
+
+### Recovery Horizon
+
+Create a verified copy of a supported system disk, then use an independent
+UEFI recovery medium to restore it. The recovery wizard verifies the image,
+shows the selected destination, asks for separate overwrite confirmation,
+and reads the restored bytes back for verification.
+
+The beta program measured GPT/UEFI virtual disks with 512-byte logical sectors
+and Linux ext4 or Windows NTFS. The desktop app and file backups remain available
+on Windows, macOS Intel, macOS Apple Silicon and Linux. APFS system recovery
+remains in development on both Mac architectures. Separate macOS labs have
+booted restored virtual disks using platform tooling. Check the
+[support matrix](../release/disk-support-1.9.0.json) before planning a system
+restore.
+
+### Projects across multiple locations
+
+Add and order discovery folders in **Settings → General**. VaultSync keeps
+each registered project's source and history when you remove a folder from
+discovery. Use **Change source folder** to move an existing registration after
+you verify the new folder. If a registered device is unavailable or has been
+replaced, VaultSync blocks source operations until it can verify the source
+or you confirm the replacement. See [Project locations](PROJECT_LOCATIONS.md).
+
+### Backup integrity and everyday use
+
+Choose the backup format, ZIP compression and default protection independently
+in **Settings → Backups**. Portable ZIP AES protects file contents and opens in
+VaultSync or AES-compatible ZIP tools. VaultSync `.vse` encrypts file names and
+contents, and opens in VaultSync with the original password. See the
+[backup encryption guide](wiki/Encryption.md) for password setup and rotation.
+
+When verification is enabled, stored folders and ZIP backups are checked
+against the snapshot recorded for that backup. VaultSync reports missing
+reference hashes separately from changed or unreadable files. Failed parallel
+archive uploads retry in a single stream before
+publishing a backup. Snapshot exclusion rules with multiple wildcards can be
+matched without the reported scan timeout. Desktop pages load on first use and
+keep their state when you navigate away. The dashboard has
+simpler storage charts, and Back and Forward remember the pages you visited
+during this session. The tray uses less CPU when the main window is hidden.
+
+### Updating and recovery limits
+
+Final packages and the bootable medium are in qualification. The stable
+upgrade and rollback baseline is the published 1.8.11. The updater offers the
+full installer when an overlay would leave obsolete files, or when the installed
+version or package layout requires it. On Windows, setup removes the retired
+chart and font libraries. See the
+[release contract](RELEASE_1.9.0.md) and [changelog](../CHANGELOG.md).
+
+## [1.9.0-beta.3]
+
+- Linux AppImage updates install in a persistent location used by the app menu
+  and login startup.
+- The UI watchdog records stalls and recovery from a background thread.
+- Offline recovery retains the measured Linux ext4 and Windows NTFS profiles.
+
+## [1.9.0-beta.2]
+
+- Offline recovery adds the measured Windows GPT/UEFI NTFS 512-byte profile.
+- ZIP backups use private application staging and are verified against their
+  recorded snapshot.
+- The Guide keeps one card per step during refresh. Guided setup keeps Recovery
+  and Settings controls accessible.
+
+## [1.9.0-beta.1]
+
+- The first recovery beta measured offline capture and restore for a Linux
+  GPT/UEFI ext4 512-byte virtual disk.
+- **Disk Recovery** provides an entry point for inspecting recovery images.
+- The desktop app and file backups are available on all three supported desktop
+  platforms. See the [beta program](BETA_PROGRAM_1.9.0.md).
+
 ## [1.8.11]
 
-Maintenance candidate: no release assets are published or qualified by this preparation alone.
-
-- Refresh deferred snapshot hashes when a file changes, avoiding stale verification references.
-- Keep verified Linux AppImage updates in a persistent location, with corrected relaunch and launch-at-login handling.
-- Prepare the updater to accept the official VaultSync release assets both before and after the planned GitHub organization transfer. Integrity and exact tag checks remain mandatory.
-- Refresh storage, CLI, rendering and CI dependencies, keeping .NET 10 LTS; cross-platform compatibility is subject to qualification. No disk recovery features or backup-format changes are introduced.
+VaultSync 1.8.11 is a stable maintenance release. It refreshes deferred hashes
+for files that changed, installs Linux AppImage updates in a persistent
+location, and includes the December .NET 10 security update.
 
 ## [1.8.10]
 
-VaultSync 1.8.10 is a maintenance update being prepared on the 1.8.9 stable baseline. It focuses on safer everyday operations, more reliable exclusions and refreshed dependencies. This release candidate is not yet published or fully qualified. Disk cloning and bootable recovery remain part of the separate 1.9 development cycle.
+VaultSync 1.8.10 was published on 2026-11-15 from the 1.8.9 stable baseline. It focuses on safer everyday operations, more reliable exclusions and refreshed dependencies. Disk cloning and bootable recovery remain part of the separate 1.9 development cycle.
 
 ### Safer everyday operations
 - CLI project removal now requires explicit `--yes` confirmation when running quietly or without interactive input. Removing a project registration does not delete its source files or stored backups.
@@ -30,7 +103,7 @@ VaultSync 1.8.10 is a maintenance update being prepared on the 1.8.9 stable base
 
 ## [1.8.9]
 
-VaultSync `1.8.9` is the upcoming bug-fix and everyday-polish update.
+VaultSync `1.8.9` shipped on September 16, 2026 with bug fixes and everyday polish.
 
 Manual Linux update archives now keep VaultSync open and explain installation
 and restart steps.

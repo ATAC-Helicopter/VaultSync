@@ -203,7 +203,21 @@ public class FilterService
             .Replace(@"\*\*", ".*")
             .Replace(@"\*", "[^/]*")
             .Replace(@"\?", ".") + "$";
-        return new Regex(rx, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, s_regexTimeout);
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        if (pattern.Count(character => character == '*') > 1)
+        {
+            try
+            {
+                return new Regex(rx, options | RegexOptions.NonBacktracking, s_regexTimeout);
+            }
+            catch (NotSupportedException)
+            {
+                // The non-backtracking engine limits automaton size. Very large
+                // legacy rules still use the original matcher and its timeout.
+            }
+        }
+
+        return new Regex(rx, options, s_regexTimeout);
     }
 
     private sealed class PresetIndex

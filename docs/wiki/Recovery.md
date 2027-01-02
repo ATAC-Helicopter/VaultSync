@@ -76,3 +76,41 @@ Technical details:
 - [Disaster recovery](../DISASTER_RECOVERY.md)
 - [Recoverability engine](../RECOVERABILITY_ENGINE.md)
 - [Privacy](../PRIVACY.md)
+
+
+## Offline system-disk recovery in the 1.9.0 beta program
+
+| Source system | Measured scope |
+| --- | --- |
+| Linux | Virtual GPT/UEFI disk, ext4, 512-byte logical sectors |
+| Windows | Virtual GPT/UEFI disk, NTFS, 512-byte logical sectors |
+| macOS Intel | A QEMU lab restored and booted a virtual disk. VaultSync APFS system recovery remains in development. |
+| macOS Apple Silicon | The December lab verified a restored APFS data image and cold-booted a separate restored Ventura guest. VaultSync APFS system recovery remains in development. |
+
+The measured Linux and Windows profiles use a separate Linux x64 boot
+environment, with Secure Boot off and unencrypted offline source disks.
+Physical hardware and 4096-byte logical-sector profiles require their own
+qualification. See the [support matrix](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/release/disk-support-1.9.0.json).
+The [Apple Silicon lab](https://fglabs.dev/devlog/vaultsync-190-apple-silicon-recovery-tests)
+used macOS tools and a local APFS clone. The Intel and Apple Silicon lab results
+cover their respective virtual workflows.
+
+On Linux x64, **Recovery → Disk Recovery** verifies exported image contents
+and partition layout. Linux and Windows x64 can write a trusted prebuilt
+recovery USB image. Boot the separate environment to capture a system disk
+or open the graphical restore wizard. It displays the target, requires
+physical confirmation and reads the restored bytes back. A separately staged
+headless mode also uses the offline host. The desktop `vaultsync restore`
+command restores recorded folder backups. The final recovery medium still
+needs to be built and qualified for distribution. See the
+[recovery workflow](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/RECOVERY_USER_JOURNEY_1.9.md).
+
+### What verification cannot guarantee
+
+A `Passed` file recovery drill checks stored file bytes and the safe
+restore plan within documented limits; it does **not** reinstall, boot or
+exercise an operating system. Even an independently booted 1.9 development
+image does not automatically prove database/application consistency, external
+account access, compatible drivers or future machine portability. Those checks
+need separately named procedures and measured results. See
+[recovery evidence levels and limitations](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/RECOVERY_EVIDENCE_SCOPE_1.9.md).

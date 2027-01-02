@@ -4,6 +4,10 @@ Welcome to the VaultSync documentation.
 
 VaultSync is an open-source backup and recovery application for Windows, macOS, and Linux. This wiki explains how to configure protection, inspect backup history, verify stored data, and recover files safely.
 
+Current stable is **1.8.11**. The latest public preview is **1.9.0 Beta 3**.
+See [development status](Development-Status.md) for the stable 1.9.0 gates and
+the [development CLI guide](CLI-Development.md) for the separate 1.9.5 command set.
+
 ![VaultSync dashboard showing protection, activity, storage, and recovery status](../images/Dashboard.png)
 
 ## Getting Started
@@ -70,9 +74,9 @@ Reproducible software bugs belong on [GitHub Issues](https://github.com/ATAC-Hel
 
 ## Development and Roadmap
 
-VaultSync continues to develop additional recovery capabilities, including planned offline system-disk recovery.
-
-**Bootable system recovery is not a capability to assume is available in the latest stable release.** Platform and disk-profile support must be explicitly qualified and published.
+The 1.9.0 beta program measured offline recovery for specific Linux ext4 and
+Windows NTFS virtual disks. Stable 1.8.11 provides file and folder recovery.
+See [Recovery](Recovery.md) for the tested environments and macOS scope.
 
 - [Roadmap](../../ROADMAP.md)
 - [Changelog](../../CHANGELOG.md)

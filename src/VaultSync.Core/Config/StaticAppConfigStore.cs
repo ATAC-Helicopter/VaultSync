@@ -22,6 +22,9 @@ public sealed class StaticAppConfigStore : IAppConfigStore
     public Task SaveAsync(AppConfig config, CancellationToken ct = default) =>
         AppConfigStore.SaveAsync(config, ct);
 
+    public Task UpdateProjectRootsAsync(IEnumerable<ProjectRootConfig> roots, long revision, CancellationToken ct = default) =>
+        AppConfigStore.UpdateProjectRootsAsync(roots, revision, ct);
+
     public string GetDefaultDbPath() => AppConfigStore.GetDefaultDbPath();
 
     public string ResolveDbPath(AppConfig? config = null) => AppConfigStore.ResolveDbPath(config);

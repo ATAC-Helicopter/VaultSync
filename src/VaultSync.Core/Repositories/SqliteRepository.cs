@@ -8,6 +8,7 @@ using System.Linq;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using VaultSync.Core.Models;
+using VaultSync.Core.Services;
 
 namespace VaultSync.Core.Repositories
 {
@@ -45,13 +46,17 @@ namespace VaultSync.Core.Repositories
         public string? CryptoDescriptorJson { get; init; }
     }
 
-    public class SqliteRepository(string dbPath)
+    public partial class SqliteRepository(string dbPath, bool readOnly)
     {
+        public SqliteRepository(string dbPath) : this(dbPath, readOnly: false)
+        {
+        }
+
         private const string BackupsTable = "backups";
         private const string ProjectsTable = "projects";
         private const string SnapshotsTable = "snapshots";
         private const int RecoveryDrillsPerProjectLimit = 20;
-        private const string ProjectSelectColumns = "id, external_id as ExternalId, needs_restore as NeedsRestore, preferred_destination_id as PreferredDestinationId, encryption_policy as EncryptionPolicy, encryption_key_ref as EncryptionKeyRef, restore_mode as RestoreMode, verification_policy as VerificationPolicy, tags as Tags, group_id as GroupId, name, root_path as RootPath, preset as Preset, created_utc as CreatedUtc";
+        private const string ProjectSelectColumns = "id, external_id as ExternalId, is_imported as IsImported, needs_restore as NeedsRestore, preferred_destination_id as PreferredDestinationId, encryption_policy as EncryptionPolicy, encryption_key_ref as EncryptionKeyRef, restore_mode as RestoreMode, verification_policy as VerificationPolicy, tags as Tags, group_id as GroupId, name, root_path as RootPath, preset as Preset, created_utc as CreatedUtc";
 
         private static readonly ConcurrentDictionary<string, byte> JournalModeConfigured = new(StringComparer.OrdinalIgnoreCase);
         private readonly string _dbPath = dbPath;
@@ -96,7 +101,7 @@ namespace VaultSync.Core.Repositories
         private SqliteConnection Open()
         {
             string? dir = Path.GetDirectoryName(_dbPath);
-            if (!string.IsNullOrWhiteSpace(dir))
+            if (!readOnly && !string.IsNullOrWhiteSpace(dir))
             {
                 Directory.CreateDirectory(dir);
             }
@@ -104,14 +109,15 @@ namespace VaultSync.Core.Repositories
             var builder = new SqliteConnectionStringBuilder
             {
                 DataSource = _dbPath,
-                Mode = SqliteOpenMode.ReadWriteCreate,
+                Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate,
                 Pooling = false,
                 DefaultTimeout = 10
             };
 
             var conn = new SqliteConnection(builder.ConnectionString);
             conn.Open();
-            ConfigureConnection(conn, _dbPath);
+            if (!readOnly)
+                ConfigureConnection(conn, _dbPath);
             return conn;
         }
 
@@ -156,6 +162,12 @@ namespace VaultSync.Core.Repositories
             if (string.IsNullOrWhiteSpace(projectName))
                 throw new ArgumentException("Project name is required", nameof(projectName));
 
+            var project = GetProjectByName(projectName) ?? throw new InvalidOperationException($"Project '{projectName}' not found");
+            return DeleteSnapshotsById(project.Id, snapshotIds);
+        }
+
+        public (int Snapshots, int Files) DeleteSnapshotsById(int pid, IEnumerable<int> snapshotIds)
+        {
             ArgumentNullException.ThrowIfNull(snapshotIds);
 
             int[] ids = [.. snapshotIds.Distinct()];
@@ -164,12 +176,6 @@ namespace VaultSync.Core.Repositories
 
             using SqliteConnection conn = Open();
             using SqliteTransaction tx = conn.BeginTransaction();
-
-            int pid = conn.ExecuteScalar<int?>(
-                "SELECT id FROM projects WHERE name = @name;",
-                new { name = projectName },
-                tx)
-                ?? throw new InvalidOperationException($"Project '{projectName}' not found");
 
             int[] validIds = [.. conn.Query<int>(
                 """
@@ -222,6 +228,7 @@ namespace VaultSync.Core.Repositories
         CREATE TABLE IF NOT EXISTS projects(
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           external_id TEXT NOT NULL DEFAULT '',
+          is_imported INTEGER NOT NULL DEFAULT 0,
           needs_restore INTEGER NOT NULL DEFAULT 0,
           preferred_destination_id TEXT,
           encryption_policy TEXT NOT NULL DEFAULT 'inherit',
@@ -235,6 +242,12 @@ namespace VaultSync.Core.Repositories
           preset TEXT NOT NULL,
           created_utc TEXT NOT NULL,
           FOREIGN KEY(group_id) REFERENCES project_groups(id) ON DELETE SET NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS project_sources(
+          project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+          identity TEXT NOT NULL,
+          rehash INTEGER NOT NULL DEFAULT 0
         );
 
         -- Snapshots (cascade to files when a snapshot is deleted; cascade to snapshots when project is deleted)
@@ -369,6 +382,7 @@ namespace VaultSync.Core.Repositories
             EnsureColumnExists(connection, BackupsTable, "crypto_descriptor_json", "ALTER TABLE backups ADD COLUMN crypto_descriptor_json TEXT NOT NULL DEFAULT '{}';");
             EnsureColumnExists(connection, BackupsTable, "backup_mode", "ALTER TABLE backups ADD COLUMN backup_mode TEXT NOT NULL DEFAULT 'full';");
             EnsureColumnExists(connection, ProjectsTable, "external_id", "ALTER TABLE projects ADD COLUMN external_id TEXT NOT NULL DEFAULT '';");
+            EnsureColumnExists(connection, ProjectsTable, "is_imported", "ALTER TABLE projects ADD COLUMN is_imported INTEGER NOT NULL DEFAULT 0;");
             EnsureColumnExists(connection, ProjectsTable, "needs_restore", "ALTER TABLE projects ADD COLUMN needs_restore INTEGER NOT NULL DEFAULT 0;");
             EnsureColumnExists(connection, ProjectsTable, "preferred_destination_id", "ALTER TABLE projects ADD COLUMN preferred_destination_id TEXT;");
             EnsureColumnExists(connection, ProjectsTable, "encryption_policy", "ALTER TABLE projects ADD COLUMN encryption_policy TEXT NOT NULL DEFAULT 'inherit';");
@@ -555,21 +569,50 @@ DELETE FROM sqlite_sequence;";
             return [.. rows];
         }
 
-        public int AddProject(Project p)
+        public int AddProject(Project p) => InsertProject(p, checkRegistration: false);
+
+        public int RegisterProject(Project p) => InsertProject(p, checkRegistration: true);
+
+        private int InsertProject(Project p, bool checkRegistration)
         {
             using SqliteConnection c = Open();
             string externalId = string.IsNullOrWhiteSpace(p.ExternalId)
                 ? NewExternalId()
                 : p.ExternalId;
-            return c.ExecuteScalar<int>(
+            string? identity = null;
+            if (!p.IsImported && SourceAvailabilityService.Inspect(p.RootPath, null, out var observed) == SourceState.Available)
+                identity = observed;
+            using var tx = c.BeginTransaction();
+            if (checkRegistration)
+            {
+                if (identity is null) throw new IOException("Cannot verify project source.");
+                string slug = BackupService.GetProjectBackupFolderName(p.Name);
+                // Linux's fingerprint includes mount topology for availability checks.
+                // Distinct bind aliases may have different topology hashes even
+                // though the device/inode observation is identical. Conservatively
+                // refuse a second registration; do not merge or remap either history.
+                string? physicalPrefix = OperatingSystem.IsLinux()
+                    ? identity[..(identity.LastIndexOf(':') + 1)]
+                    : null;
+                if (c.Query<string>("SELECT name FROM projects", transaction: tx)
+                    .Any(n => string.Equals(BackupService.GetProjectBackupFolderName(n), slug, StringComparison.OrdinalIgnoreCase)) ||
+                    c.ExecuteScalar<int>("""
+                        SELECT count(*) FROM project_sources
+                        WHERE identity=@identity OR
+                            (@physicalPrefix IS NOT NULL AND substr(identity,1,length(@physicalPrefix))=@physicalPrefix)
+                        """, new { identity, physicalPrefix }, tx) > 0)
+                    throw new InvalidOperationException("The project source or backup folder is already registered.");
+            }
+            int id = c.ExecuteScalar<int>(
                 """
-                INSERT INTO projects(external_id, needs_restore, preferred_destination_id, encryption_policy, encryption_key_ref, restore_mode, verification_policy, tags, group_id, name, root_path, preset, created_utc)
-                VALUES(@ExternalId, @NeedsRestore, @PreferredDestinationId, @EncryptionPolicy, @EncryptionKeyRef, @RestoreMode, @VerificationPolicy, @Tags, @GroupId, @Name, @RootPath, @Preset, @CreatedUtc);
+                INSERT INTO projects(external_id, is_imported, needs_restore, preferred_destination_id, encryption_policy, encryption_key_ref, restore_mode, verification_policy, tags, group_id, name, root_path, preset, created_utc)
+                VALUES(@ExternalId, @IsImported, @NeedsRestore, @PreferredDestinationId, @EncryptionPolicy, @EncryptionKeyRef, @RestoreMode, @VerificationPolicy, @Tags, @GroupId, @Name, @RootPath, @Preset, @CreatedUtc);
                 SELECT last_insert_rowid();
                 """,
                 new
                 {
                     ExternalId = externalId,
+                    IsImported = p.IsImported ? 1 : 0,
                     NeedsRestore = p.NeedsRestore ? 1 : 0,
                     PreferredDestinationId = string.IsNullOrWhiteSpace(p.PreferredDestinationId) ? null : p.PreferredDestinationId,
                     EncryptionPolicy = ProjectEncryptionPolicy.Normalize(p.EncryptionPolicy),
@@ -582,7 +625,11 @@ DELETE FROM sqlite_sequence;";
                     p.RootPath,
                     p.Preset,
                     CreatedUtc = p.CreatedUtc.ToString("u", CultureInfo.InvariantCulture)
-                });
+                }, tx);
+            if (identity is not null)
+                c.Execute("INSERT INTO project_sources(project_id, identity) VALUES (@id,@identity)", new { id, identity }, tx);
+            tx.Commit();
+            return id;
         }
 
         public void UpdateProjectNeedsRestore(int projectId, bool needsRestore)
@@ -591,6 +638,23 @@ DELETE FROM sqlite_sequence;";
             c.Execute(
                 "UPDATE projects SET needs_restore = @needs WHERE id = @id;",
                 new { needs = needsRestore ? 1 : 0, id = projectId });
+        }
+
+        public void ReconcileHistoricalImportedProjectOrigins()
+        {
+            using SqliteConnection c = Open();
+            var candidates = c.Query<Project>($"""
+                SELECT {ProjectSelectColumns} FROM projects
+                WHERE is_imported = 0
+                  AND EXISTS(SELECT 1 FROM backups b WHERE b.project_id = projects.id AND b.is_imported = 1)
+                  AND NOT EXISTS(SELECT 1 FROM backups b WHERE b.project_id = projects.id AND b.is_imported = 0)
+                """);
+            foreach (Project project in candidates)
+            {
+                // A missing folder alone cannot identify import origin (e.g. an unplugged local drive).
+                if (!Directory.Exists(project.RootPath))
+                    c.Execute("UPDATE projects SET is_imported = 1 WHERE id = @Id;", new { project.Id });
+            }
         }
 
         public void UpdateProjectPreferredDestination(int projectId, string? preferredDestinationId)
@@ -850,12 +914,13 @@ DELETE FROM sqlite_sequence;";
             return rows > 0;
         }
 
-        public DeleteStats DeleteProjectCascade(string name)
+        public DeleteStats DeleteProjectCascade(string name) =>
+            DeleteProjectCascade(GetProjectByName(name)?.Id ?? 0);
+
+        public DeleteStats DeleteProjectCascade(int projId)
         {
             using SqliteConnection c = Open();
             using SqliteTransaction tx = c.BeginTransaction();
-
-            int projId = c.ExecuteScalar<int>("SELECT id FROM projects WHERE name=@name", new { name }, tx);
             if (projId == 0)
                 return new DeleteStats(0, 0, 0);
 
@@ -1377,7 +1442,10 @@ DELETE FROM sqlite_sequence;";
             return [.. rows];
         }
 
-        public IEnumerable<Snapshot> GetSnapshotsForProject(string projectName)
+        public IEnumerable<Snapshot> GetSnapshotsForProject(string projectName) =>
+            GetSnapshotsForProject(GetProjectByName(projectName)?.Id ?? -1);
+
+        public IEnumerable<Snapshot> GetSnapshotsForProject(int projectId)
         {
             using SqliteConnection c = Open();
             return c.Query<Snapshot>(
@@ -1395,10 +1463,10 @@ DELETE FROM sqlite_sequence;";
                   diff_net_bytes as DiffNetBytes,
                   diff_top_paths_json as DiffTopPathsJson
                 FROM snapshots
-                WHERE project_id = (SELECT id FROM projects WHERE name=@name)
+                WHERE project_id = @projectId
                 ORDER BY created_utc DESC, id DESC
                 """,
-                new { name = projectName });
+                new { projectId });
         }
 
         /// <summary>
@@ -1514,6 +1582,35 @@ DELETE FROM sqlite_sequence;";
 
             tx.Commit();
         }
+        // A deferred reference may be filled only before the first backup is
+        // committed. Recheck inside the write transaction to prevent racing
+        // background hashers from modifying an already published generation.
+        internal int UpdateMissingFileHashesBeforeBackup(
+            int snapshotId, IEnumerable<(string RelPath, string HashSha256)> updates)
+        {
+            using SqliteConnection c = Open();
+            using SqliteTransaction tx = c.BeginTransaction();
+            int updated = c.Execute(
+                """
+                UPDATE files
+                SET hash_sha256 = @HashSha256
+                WHERE snapshot_id = @SnapshotId AND rel_path = @RelPath
+                  AND (hash_sha256 IS NULL OR trim(hash_sha256) = '')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM backups WHERE snapshot_id = @SnapshotId
+                  )
+                """,
+                updates.Select(u => new
+                {
+                    SnapshotId = snapshotId,
+                    u.RelPath,
+                    u.HashSha256
+                }),
+                tx);
+            tx.Commit();
+            return updated;
+        }
+
         // ---------- Backups ----------
 
         [SuppressMessage(
@@ -2080,6 +2177,18 @@ DELETE FROM sqlite_sequence;";
                   is_imported as IsImported
                 FROM backups
                 ORDER BY created_utc DESC;
+                """).AsList();
+        }
+
+        /// <summary>Complete lightweight history for logical quota accounting, independent of page limits.</summary>
+        public List<Backup> GetBackupsForQuotaAccounting()
+        {
+            using SqliteConnection c = Open();
+            return c.Query<Backup>(
+                """
+                SELECT id, created_utc as CreatedUtc, total_bytes as TotalBytes,
+                       destination_path as DestinationPath, is_protected as IsProtected
+                FROM backups;
                 """).AsList();
         }
 

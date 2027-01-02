@@ -120,6 +120,11 @@ namespace VaultSync.UI.ViewModels
                 HeaderTitle  = L("Nav.Recovery", "Recovery");
                 HeaderKicker = L("Main.HeaderRecovery", "Readiness & coverage");
             }
+            else if (CurrentView == _diskCloningViewModel)
+            {
+                HeaderTitle = L("DiskRecovery.Title", "Disk recovery");
+                HeaderKicker = L("DiskCloning.Intro", "Disk image tools. Currently, only image verification is available.");
+            }
             else if (CurrentView == _settingsViewModel)
             {
                 HeaderTitle  = L("Nav.Settings", "Settings");
@@ -135,11 +140,15 @@ namespace VaultSync.UI.ViewModels
         private void RefreshCurrentViewLocalization()
         {
             _projectsViewModel?.RefreshLocalization();
+            _recoveryViewModel?.ReapplyLocalization();
+            _diskCloningViewModel?.DiskRecovery.ReapplyLocalization();
+            _guideViewModel?.ReapplyLocalization();
             if (_dashboardViewModel != null)
             {
                 _dashboardViewModel.ReapplyLocalization();
                  _ =_dashboardViewModel.RefreshAsync(force: true);
             }
+            OnboardingTour?.RefreshLocalization();
             if (_backupsViewModel != null)
             {
                 _backupsViewModel.ReapplyLocalization();
@@ -251,7 +260,8 @@ namespace VaultSync.UI.ViewModels
                     {
                         using (RuntimeTiming.Measure("Deferred startup metadata root import"))
                         {
-                            TryImportMetadataFromRoot(cfg.ProjectsRoot ?? string.Empty);
+                            foreach (var location in ProjectDiscoveryService.DistinctMetadataRoots(cfg))
+                                TryImportMetadataFromRoot(location.Path);
                         }
                         RecordStartupPhase("metadata-import-queued");
                     }
@@ -387,6 +397,8 @@ namespace VaultSync.UI.ViewModels
                     CancellationToken.None);
                 if (archivePath is null)
                 {
+                    ProductDiagnostics.Record(VaultSync.Core.Models.DiagnosticOperation.Update, VaultSync.Core.Models.DiagnosticOutcome.Failed,
+                        phase: VaultSync.Core.Models.DiagnosticPhase.Download, failure: VaultSync.Core.Models.DiagnosticFailure.Other);
                     PatchStatusMessage = L("Patch.Status.DownloadFailed", "Failed to download or verify the patch.");
                     _patchFailed = true;
                     OnPropertyChanged(nameof(ShowInstallerFallback));
@@ -419,6 +431,7 @@ namespace VaultSync.UI.ViewModels
             }
             catch (Exception ex)
             {
+                ProductDiagnostics.Record(VaultSync.Core.Models.DiagnosticOperation.Update, VaultSync.Core.Models.DiagnosticOutcome.Failed, ex, VaultSync.Core.Models.DiagnosticPhase.Download);
                 PatchStatusMessage = L("Patch.Status.DownloadFailed", "Failed to download or verify the patch.");
                 Debug.WriteLine($"[Patch] Install failed: {ex}");
                 _patchFailed = true;
@@ -505,34 +518,34 @@ namespace VaultSync.UI.ViewModels
                 DiagnosticsLogger.Record("Update check running.");
                 UpdateCheckEvaluation evaluation = await GitHubUpdateService.CheckForUpdateAsync(_currentVersionString, CurrentUpdateChannel, cancellationToken)
                     .ConfigureAwait(false);
-                PersistUpdateDiagnostics(evaluation.Diagnostics);
+                cancellationToken.ThrowIfCancellationRequested();
                 UpdateCheckResult? result = evaluation.Update;
-                if (result is null)
+                bool skipped = result is not null
+                    && !string.IsNullOrWhiteSpace(_config.Advanced.SkippedUpdateTag)
+                    && string.Equals(result.TagName, _config.Advanced.SkippedUpdateTag, StringComparison.OrdinalIgnoreCase);
+                if (result is null || skipped)
                 {
-                    Console.WriteLine("[Update] No update available.");
-                    RecordUpdateCheckSuccess();
-                    Dispatcher.UIThread.Post(ClearUpdateState);
+                    Console.WriteLine(result is null ? "[Update] No update available." : $"[Update] Update skipped: tag={result.TagName}.");
+                    PersistUpdateDiagnostics(evaluation.Diagnostics);
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        RecordUpdateCheckSuccess();
+                        ClearUpdateState();
+                    }, DispatcherPriority.Normal, cancellationToken);
                     return;
                 }
 
-                if (!string.IsNullOrWhiteSpace(_config.Advanced.SkippedUpdateTag)
-                    && string.Equals(result.TagName, _config.Advanced.SkippedUpdateTag, StringComparison.OrdinalIgnoreCase))
-                {
-                    Console.WriteLine($"[Update] Update skipped: tag={result.TagName}.");
-                    RecordUpdateCheckSuccess();
-                    Dispatcher.UIThread.Post(ClearUpdateState);
-                    return;
-                }
-
+                bool patchBlocked = false;
                 if (result.HasPatch)
                 {
                     PatchPreflightResult preflight = await PatchUpdateService.PreflightPatchAsync(result, _currentVersionString, cancellationToken)
                         .ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
                     result.Diagnostics.PatchPreflight = ToPatchPreflightDiagnostics(preflight, _currentVersionString);
-                    PersistUpdateDiagnostics(result.Diagnostics);
                     if (!preflight.Eligible)
                     {
-                        _patchBlocked = true;
+                        patchBlocked = true;
                         Console.WriteLine($"[Update] Patch preflight blocked: code={preflight.StatusCode}, installerFallback={preflight.RequiresInstaller}.");
                         DiagnosticsLogger.Record($"Patch preflight blocked: code={preflight.StatusCode}, installerFallback={preflight.RequiresInstaller}.");
                     }
@@ -543,20 +556,13 @@ namespace VaultSync.UI.ViewModels
                         diagnostics.Message = "Install directory is not writable by the current user; installer fallback is required.";
                         diagnostics.Eligible = false;
                         diagnostics.RequiresInstaller = true;
-                        PersistUpdateDiagnostics(result.Diagnostics);
-
-                        _patchBlocked = true;
+                        patchBlocked = true;
                         Console.WriteLine($"[Update] Patch preflight blocked: protected install requires installer fallback; installDir={AppContext.BaseDirectory}.");
                         DiagnosticsLogger.Record($"Patch preflight blocked: protected install requires installer fallback; installDir={AppContext.BaseDirectory}.");
-                    }
-                    else
-                    {
-                        _patchBlocked = false;
                     }
                 }
                 else
                 {
-                    _patchBlocked = false;
                     result.Diagnostics.PatchPreflight = new PatchPreflightDiagnostics
                     {
                         StatusCode = "no-patch-assets",
@@ -569,15 +575,21 @@ namespace VaultSync.UI.ViewModels
                         HasArchive = false,
                         HasInstaller = result.HasInstaller
                     };
-                    PersistUpdateDiagnostics(result.Diagnostics);
                 }
 
-                Console.WriteLine($"[Update] Update available: tag={result.TagName}, name={result.ReleaseName}, patch={result.HasPatch}, installer={result.HasInstaller}.");
-                RecordUpdateCheckSuccess();
-                DiagnosticsLogger.Record($"Update available: tag={result.TagName}, patch={result.HasPatch}, installer={result.HasInstaller}.");
-                Dispatcher.UIThread.Post(() => ApplyUpdateResult(result));
+                cancellationToken.ThrowIfCancellationRequested();
+                PersistUpdateDiagnostics(result.Diagnostics);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    _patchBlocked = patchBlocked;
+                    Console.WriteLine($"[Update] Update available: tag={result.TagName}, name={result.ReleaseName}, patch={result.HasPatch}, installer={result.HasInstaller}.");
+                    RecordUpdateCheckSuccess();
+                    DiagnosticsLogger.Record($"Update available: tag={result.TagName}, patch={result.HasPatch}, installer={result.HasInstaller}.");
+                    ApplyUpdateResult(result);
+                }, DispatcherPriority.Normal, cancellationToken);
             }
-            catch (OperationCanceledException)
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
             {
                 DiagnosticsLogger.Record("Update check cancelled.");
             }
@@ -1105,8 +1117,8 @@ namespace VaultSync.UI.ViewModels
                     return new InstallerLaunchResult(true, true, false);
                 }
 
-                string? pkexec = FindExecutable("pkexec");
-                string? aptGet = FindExecutable("apt-get");
+                string? pkexec = PatchInstallService.FindExecutable("pkexec");
+                string? aptGet = PatchInstallService.FindExecutable("apt-get");
                 if (string.IsNullOrWhiteSpace(pkexec) || string.IsNullOrWhiteSpace(aptGet))
                 {
                     DiagnosticsLogger.Record("Debian package auto-install unavailable: pkexec or apt-get not found.");
@@ -1172,7 +1184,7 @@ namespace VaultSync.UI.ViewModels
             [
                 Path.Combine(Path.GetPathRoot(Path.GetFullPath(runtimeDirectory)) ?? "/", "opt", "vaultsync", "VaultSync.UI"),
                 "/opt/vaultsync/VaultSync.UI",
-                FindExecutable("vaultsync") ?? string.Empty
+                PatchInstallService.FindExecutable("vaultsync") ?? string.Empty
             ];
 
             foreach (string candidate in candidates)
@@ -1236,47 +1248,6 @@ namespace VaultSync.UI.ViewModels
                 DiagnosticsLogger.Record($"Deferred relaunch failed: {ex.GetType().Name} - {ex.Message}");
                 return false;
             }
-        }
-
-        private static string? FindExecutable(string name)
-        {
-            if (string.IsNullOrWhiteSpace(name))
-                return null;
-
-            string[] candidates =
-            [
-                Path.Combine("/usr/bin", name),
-                Path.Combine("/bin", name),
-                Path.Combine("/usr/local/bin", name),
-                Path.Combine("/sbin", name),
-                Path.Combine("/usr/sbin", name)
-            ];
-
-            foreach (string candidate in candidates)
-            {
-                if (File.Exists(candidate))
-                    return candidate;
-            }
-
-            string? path = Environment.GetEnvironmentVariable("PATH");
-            if (string.IsNullOrWhiteSpace(path))
-                return null;
-
-            foreach (string entry in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                try
-                {
-                    string candidate = Path.Combine(entry, name);
-                    if (File.Exists(candidate))
-                        return candidate;
-                }
-                catch
-                {
-                    // Ignore malformed PATH entries.
-                }
-            }
-
-            return null;
         }
 
         private static bool IsEnvFlagEnabled(string name)

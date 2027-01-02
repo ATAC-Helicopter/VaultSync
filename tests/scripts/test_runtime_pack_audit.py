@@ -105,6 +105,73 @@ class RuntimePackAuditTests(unittest.TestCase):
                 path.write_text(json.dumps({"runtimeOptions": {"includedFrameworks": [core, invalid]}}))
                 self.assertTrue(runtime_pack_audit.audit_runtimeconfig(path, "10.0.13"))
 
+    def test_duplicate_json_members_fail_closed(self) -> None:
+        core = '{"name":"Microsoft.NETCore.App","version":"10.0.16"}'
+        included = '{"includedFrameworks":[' + core + ']}'
+        fixtures = {
+            "root": '{"runtimeOptions":{},"runtimeOptions":' + included + '}',
+            "included": '{"runtimeOptions":{"includedFrameworks":[],"includedFrameworks":[' + core + ']}}',
+            "name": '{"runtimeOptions":{"includedFrameworks":[{"name":"Other.App",' + core[1:] + ']}}',
+            "version": '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.16","version":"10.0.16"}]}}',
+            "escaped": '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.16","vers' + chr(92) + 'u0069on":"10.0.16"}]}}',
+            "nested": '{"runtimeOptions":{"includedFrameworks":[' + core + '],"configProperties":{"Example":true,"Example":false}}}',
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app.runtimeconfig.json"
+            for label, content in fixtures.items():
+                with self.subTest(label=label):
+                    path.write_text(content, encoding="utf-8")
+                    errors = runtime_pack_audit.audit_runtimeconfig(path, "10.0.16")
+                    self.assertTrue(errors)
+                    self.assertIn("duplicate JSON member", errors[0])
+
+    def test_mixed_deployment_metadata_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app.runtimeconfig.json"
+            core = {"name": "Microsoft.NETCore.App", "version": "10.0.16"}
+            for key, value in (("framework", core), ("frameworks", [core]), ("framework", None)):
+                with self.subTest(key=key, value=value):
+                    path.write_text(json.dumps({"runtimeOptions": {"includedFrameworks": [core], key: value}}))
+                    errors = runtime_pack_audit.audit_runtimeconfig(path, "10.0.16")
+                    self.assertTrue(errors)
+                    self.assertIn("framework-dependent", errors[0])
+
+    def test_malformed_runtimeconfig_returns_explicit_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app.runtimeconfig.json"
+            for content in ("[]", "null", '{"runtimeOptions":null}', '{"runtimeOptions":[]}',
+                            '{"runtimeOptions":true}', '{"runtimeOptions":', '{"runtimeOptions":{"includedFrameworks":[],"x":NaN}}'):
+                with self.subTest(content=content):
+                    path.write_text(content)
+                    errors = runtime_pack_audit.audit_runtimeconfig(path, "10.0.16")
+                    self.assertTrue(errors)
+                    self.assertIn("invalid runtimeconfig", errors[0])
+
+    def test_strict_json_accepts_realistic_self_contained_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app.runtimeconfig.json"
+            data = {"runtimeOptions": {"tfm": "net10.0", "includedFrameworks": [
+                {"name": name, "version": "10.0.16"} for name in
+                ("Microsoft.NETCore.App", "Microsoft.AspNetCore.App", "Microsoft.WindowsDesktop.App")],
+                "configProperties": {"System.Globalization.Invariant": False, "System.GC.Server": True}}}
+            path.write_text(json.dumps(data), encoding="utf-8-sig")
+            self.assertEqual([], runtime_pack_audit.audit_runtimeconfig(path, "10.0.16"))
+
+    def test_main_refuses_invalid_metadata_among_multiple_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_repo(root, "10.0.16")
+            valid = root / "valid.runtimeconfig.json"
+            invalid = root / "invalid.runtimeconfig.json"
+            self.write_runtimeconfig(valid, "10.0.16")
+            invalid.write_text('{"runtimeOptions":null}', encoding="utf-8")
+            output = StringIO()
+            with patch.object(runtime_pack_audit, "REPOSITORY_ROOT", root), patch.object(
+                sys, "argv", ["runtime_pack_audit.py", "--runtimeconfig", str(valid), "--runtimeconfig", str(invalid)]
+            ), redirect_stderr(output):
+                self.assertEqual(1, runtime_pack_audit.main())
+            self.assertIn("invalid.runtimeconfig.json", output.getvalue())
+
     def test_resolve_runtimeconfig_rejects_paths_outside_allowed_roots(self) -> None:
         with tempfile.TemporaryDirectory(dir=REPO_ROOT) as repo_tmp:
             with tempfile.TemporaryDirectory() as outside_tmp:

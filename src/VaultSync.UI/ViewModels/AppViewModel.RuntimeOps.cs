@@ -119,7 +119,7 @@ namespace VaultSync.UI.ViewModels
                         previous.Reachable &&
                         (now - previous.LastChecked) < DestinationProbeMinInterval)
                     {
-                        TryImportMetadataForDestination(cfg, dest, GetMetadataImportPath(previous));
+                        await TryImportMetadataForDestination(cfg, dest, GetMetadataImportPath(previous)).ConfigureAwait(false);
                         continue;
                     }
 
@@ -136,7 +136,7 @@ namespace VaultSync.UI.ViewModels
 
                     if (result.Reachable && (previous is null || !previous.Reachable))
                     {
-                        TryImportMetadataForDestination(cfg, dest, result.EffectivePath);
+                        await TryImportMetadataForDestination(cfg, dest, result.EffectivePath).ConfigureAwait(false);
                     }
 
                     if (!result.Reachable && !result.IsDeferred && (previous is null || previous.Reachable))
@@ -216,7 +216,7 @@ namespace VaultSync.UI.ViewModels
         {
             try
             {
-                await Task.Run(RefreshMetadataNowAsync).ConfigureAwait(false);
+                await Task.Run(RefreshMetadataNowAsync, CancellationToken.None).ConfigureAwait(false);
             }
             catch
             {
@@ -550,7 +550,7 @@ namespace VaultSync.UI.ViewModels
 
         private async Task RefreshMetadataNowAsync()
         {
-            AppConfig cfg = await Task.Run(_configStore.Load);
+            AppConfig cfg = await Task.Run(_configStore.Load, CancellationToken.None);
             if (!cfg.Backups.EnableMetadataSync)
             {
                 Console.WriteLine("[MetadataSync] Refresh skipped: metadata sync disabled.");
@@ -560,25 +560,23 @@ namespace VaultSync.UI.ViewModels
             Console.WriteLine("[MetadataSync] Manual refresh started.");
             bool refreshNeeded = false;
 
-            if (!string.IsNullOrWhiteSpace(cfg.ProjectsRoot))
+            var locations = await Task.Run(
+                () => ProjectDiscoveryService.DistinctMetadataRoots(cfg).ToArray(), CancellationToken.None);
+            foreach (var location in locations)
             {
                 MetadataSyncOptions options = new MetadataSyncOptions(
                     AllowCreateProjects: true,
                     MarkNeedsRestoreOnImport: cfg.Backups.PromptRestoreAfterImport)
                     .WithoutSourceWrites();
-                MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(cfg.ProjectsRoot, options);
-                string label = L("MetadataSync.Review.SourceProjectsRoot", "Projects root");
-                    if (await ConfirmMetadataImportAsync(preview, label))
-                    {
-                    MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(cfg.ProjectsRoot, options);
-                        Console.WriteLine($"[MetadataSync] Manual refresh (projects root) result: {result.Status} (projects={result.ImportedProjects}, snapshots={result.ImportedSnapshots}, backups={result.ImportedBackups}, tombstones={result.AppliedTombstones}).");
-                        _ = Task.Run(() => ApplyRetentionAfterMetadataImport(cfg.ProjectsRoot, result));
-                        refreshNeeded |= result.Status == MetadataSyncStatus.Success &&
-                                         (result.ImportedProjects > 0 ||
-                                          result.ImportedSnapshots > 0 ||
-                                          result.ImportedBackups > 0 ||
-                                      result.AppliedTombstones > 0);
-                }
+                MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(
+                    location.Path, options, CancellationToken.None);
+                string label = $"{L("MetadataSync.Review.SourceProjectsRoot", "Projects root")} · {location.Name}";
+                if (!await ConfirmMetadataImportAsync(preview, label)) continue;
+                MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(
+                    location.Path, options, CancellationToken.None);
+                refreshNeeded |= result.Status == MetadataSyncStatus.Success &&
+                    (result.ImportedProjects > 0 || result.ImportedSnapshots > 0 ||
+                     result.ImportedBackups > 0 || result.AppliedTombstones > 0);
             }
 
             List<BackupDestination> destinations = GetActiveDestinations(cfg);
@@ -592,7 +590,8 @@ namespace VaultSync.UI.ViewModels
                     : cfg.Network.Credentials.FirstOrDefault(c =>
                         c.Name.Equals(dest.CredentialName, StringComparison.OrdinalIgnoreCase));
 
-                DestinationResolution resolution = await Task.Run(() => _networkMountService.PrepareDestination(dest, profile));
+                DestinationResolution resolution = await Task.Run(
+                    () => _networkMountService.PrepareDestination(dest, profile), CancellationToken.None);
                 if (!resolution.IsSuccess)
                     continue;
 
@@ -602,14 +601,17 @@ namespace VaultSync.UI.ViewModels
                         AllowCreateProjects: true,
                         MarkNeedsRestoreOnImport: cfg.Backups.PromptRestoreAfterImport)
                         .WithoutSourceWrites();
-                    MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(resolution.EffectivePath, options);
+                    MetadataSyncPreview preview = await _metadataSyncService.PreviewImportFromStoreAsync(
+                        resolution.EffectivePath, options, CancellationToken.None);
                     string name = string.IsNullOrWhiteSpace(dest.Alias) ? dest.Path : dest.Alias!;
                     string label = Lf("MetadataSync.Review.SourceDestination", "Destination: {0}", name);
                     if (await ConfirmMetadataImportAsync(preview, label))
                     {
-                        MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(resolution.EffectivePath, options);
+                        MetadataSyncResult result = await _metadataSyncService.ImportFromStoreAsync(
+                            resolution.EffectivePath, options, CancellationToken.None);
                         Console.WriteLine($"[MetadataSync] Manual refresh ({name}) result: {result.Status} (projects={result.ImportedProjects}, snapshots={result.ImportedSnapshots}, backups={result.ImportedBackups}, tombstones={result.AppliedTombstones}).");
-                        _ = Task.Run(() => ApplyRetentionAfterMetadataImport(resolution.EffectivePath, result));
+                        _ = Task.Run(
+                            () => ApplyRetentionAfterMetadataImport(resolution.EffectivePath, result), CancellationToken.None);
                         refreshNeeded |= result.Status == MetadataSyncStatus.Success &&
                                          (result.ImportedProjects > 0 ||
                                           result.ImportedSnapshots > 0 ||
@@ -1042,7 +1044,7 @@ namespace VaultSync.UI.ViewModels
             return true;
         }
 
-        private void TryImportMetadataForDestination(AppConfig cfg, BackupDestination dest, string effectivePath)
+        private async Task TryImportMetadataForDestination(AppConfig cfg, BackupDestination dest, string effectivePath)
         {
             using var dispatchTiming = RuntimeTiming.Measure("Metadata destination import dispatch");
             if (!IsMetadataImportEnabled(cfg, dest))
@@ -1051,63 +1053,72 @@ namespace VaultSync.UI.ViewModels
             if (string.IsNullOrWhiteSpace(effectivePath))
                 return;
 
-            string key = effectivePath.Trim();
-            if (_metadataImportRetryAfter.TryGetValue(key, out DateTime retryAfter) &&
-                DateTime.UtcNow < retryAfter)
-            {
+            string key = Path.TrimEndingDirectorySeparator(Path.GetFullPath(effectivePath.Trim()));
+            if (!_metadataImportsInFlight.TryAdd(key, 0))
                 return;
-            }
-            if (_metadataImportAttempts.TryGetValue(key, out DateTime last) &&
-                DateTime.UtcNow - last < TimeSpan.FromMinutes(5))
-            {
-                return;
-            }
 
-            _metadataImportAttempts[key] = DateTime.UtcNow;
-            MetadataSyncOptions options = new MetadataSyncOptions(
-                AllowCreateProjects: true,
-                MarkNeedsRestoreOnImport: cfg.Backups.PromptRestoreAfterImport)
-                .AsReadOnlySource()
-                .WithUnchangedSourceSkip();
-            string name = string.IsNullOrWhiteSpace(dest.Alias) ? dest.Path : dest.Alias!;
-            _ = Task.Run(() =>
+            try
             {
-                using var importTiming = RuntimeTiming.Measure("Metadata destination import run");
-                try
+                if (_metadataImportRetryAfter.TryGetValue(key, out DateTime retryAfter) &&
+                    DateTime.UtcNow < retryAfter)
                 {
-                    Console.WriteLine($"[MetadataSync] Auto import started for '{name}'.");
-                    MetadataSyncResult result = _metadataSyncService.ImportFromStore(effectivePath, options);
-                    Console.WriteLine($"[MetadataSync] Auto import ({name}) result: {result.Status} (projects={result.ImportedProjects}, snapshots={result.ImportedSnapshots}, backups={result.ImportedBackups}, tombstones={result.AppliedTombstones}).");
-                    if (result.Status == MetadataSyncStatus.Success &&
-                        (result.ImportedProjects > 0 || result.ImportedSnapshots > 0 || result.ImportedBackups > 0 || result.AppliedTombstones > 0))
+                    return;
+                }
+                if (_metadataImportAttempts.TryGetValue(key, out DateTime last) &&
+                    DateTime.UtcNow - last < TimeSpan.FromMinutes(5))
+                {
+                    return;
+                }
+
+                _metadataImportAttempts[key] = DateTime.UtcNow;
+                MetadataSyncOptions options = new MetadataSyncOptions(
+                    AllowCreateProjects: true,
+                    MarkNeedsRestoreOnImport: cfg.Backups.PromptRestoreAfterImport)
+                    .AsReadOnlySource()
+                    .WithUnchangedSourceSkip();
+                string name = string.IsNullOrWhiteSpace(dest.Alias) ? dest.Path : dest.Alias!;
+                await Task.Run(() =>
+                {
+                    using var importTiming = RuntimeTiming.Measure("Metadata destination import run");
+                    try
                     {
-                        GlobalNotificationCenter.Instance.Show(
-                            Lf("MetadataSync.Notification.Imported", "Imported updates from '{0}'.", name),
-                            NotificationSeverity.Info,
-                            L("MetadataSync.Notification.Title", "Metadata import"));
+                        Console.WriteLine($"[MetadataSync] Auto import started for '{name}'.");
+                        MetadataSyncResult result = _metadataSyncService.ImportFromStore(effectivePath, options);
+                        Console.WriteLine($"[MetadataSync] Auto import ({name}) result: {result.Status} (projects={result.ImportedProjects}, snapshots={result.ImportedSnapshots}, backups={result.ImportedBackups}, tombstones={result.AppliedTombstones}).");
+                        if (result.Status == MetadataSyncStatus.Success &&
+                            (result.ImportedProjects > 0 || result.ImportedSnapshots > 0 || result.ImportedBackups > 0 || result.AppliedTombstones > 0))
+                        {
+                            GlobalNotificationCenter.Instance.Show(
+                                Lf("MetadataSync.Notification.Imported", "Imported updates from '{0}'.", name),
+                                NotificationSeverity.Info,
+                                L("MetadataSync.Notification.Title", "Metadata import"));
+                        }
+                        if (result.Status != MetadataSyncStatus.Success)
+                        {
+                            _metadataImportRetryAfter[key] = DateTime.UtcNow.AddMinutes(15);
+                        }
+                        MaybeRefreshAfterImport(result);
                     }
-                    if (result.Status != MetadataSyncStatus.Success)
+                    catch (Exception ex)
                     {
+                        Console.WriteLine($"[MetadataSync] Auto import failed for '{name}': {ex.Message}");
                         _metadataImportRetryAfter[key] = DateTime.UtcNow.AddMinutes(15);
+                        string actionLabel = L("Logs.CopySnippet", "Copy log snippet");
+                        System.Windows.Input.ICommand actionCommand = CreateCopyLogSnippetCommand(
+                            Lf("Logs.Snippet.MetadataImportFailure", "Metadata import failed for '{0}'.", name));
+                        GlobalNotificationCenter.Instance.Show(
+                            Lf("MetadataSync.Notification.ImportFailed", "Metadata import failed for '{0}'. Check logs for details.", name),
+                            NotificationSeverity.Error,
+                            L("MetadataSync.Notification.Title", "Metadata import"),
+                            actionLabel: actionLabel,
+                            actionCommand: actionCommand);
                     }
-                    ApplyRetentionAfterMetadataImport(effectivePath, result);
-                    MaybeRefreshAfterImport(result);
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[MetadataSync] Auto import failed for '{name}': {ex.Message}");
-                    _metadataImportRetryAfter[key] = DateTime.UtcNow.AddMinutes(15);
-                    string actionLabel = L("Logs.CopySnippet", "Copy log snippet");
-                    System.Windows.Input.ICommand actionCommand = CreateCopyLogSnippetCommand(
-                        Lf("Logs.Snippet.MetadataImportFailure", "Metadata import failed for '{0}'.", name));
-                    GlobalNotificationCenter.Instance.Show(
-                        Lf("MetadataSync.Notification.ImportFailed", "Metadata import failed for '{0}'. Check logs for details.", name),
-                        NotificationSeverity.Error,
-                        L("MetadataSync.Notification.Title", "Metadata import"),
-                        actionLabel: actionLabel,
-                        actionCommand: actionCommand);
-                }
-            });
+                }, CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                _metadataImportsInFlight.TryRemove(key, out _);
+            }
         }
 
         private void TryImportMetadataFromRoot(string rootPath)

@@ -1,6 +1,10 @@
 # Updates
 
-VaultSync provides different update flows depending on the platform, installation method, and release channel.
+The current stable release is **1.8.11**, published December 10, 2026. The latest
+public preview is [1.9.0 Beta 3](https://github.com/ATAC-Helicopter/VaultSync/releases/tag/v1.9.0-beta.3).
+Stable 1.9.0 is in QA. Final installer, rollback and data-preservation checks
+start from installed 1.8.11 packages. Follow [development status](Development-Status.md)
+for the remaining gates and use the official Releases page for downloads.
 
 Always use the [official GitHub Releases page](https://github.com/ATAC-Helicopter/VaultSync/releases/latest) to identify the latest published stable version.
 
@@ -155,3 +159,13 @@ Recheck the official published assets and SHA-256 information. Report reproducib
 - Preserve independent backups and periodically test restoration.
 
 For additional details, see the [Installation Guide](Installation.md), [Updater Documentation](../UPDATER.md), and [Troubleshooting](Troubleshooting.md).
+
+## Release provenance verification
+
+Candidate, beta and stable release preparation verifies GitHub/Sigstore provenance
+signatures for the canonical manifest and every declared asset, including patch
+JSON and ZIP. Proof is retained outside the release asset inventory. Updater
+schema, asset names and byte-integrity checks remain compatible; desktop clients
+do not verify Sigstore at runtime. Native publisher signing and notarization
+remain separate from provenance, and unsigned distribution metadata stays
+truthful. See [release signing policy](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/RELEASE_SIGNING.md).

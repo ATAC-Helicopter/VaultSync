@@ -17,6 +17,34 @@ namespace VaultSync.Core.Tests;
 public sealed class BackupArchiveCryptoServiceTests
 {
     [Fact]
+    public void FindEncryptedArchive_LeavesAnOrdinaryZipInALegacyFolderBackup()
+    {
+        using var root = new TempDirectory();
+        File.WriteAllText(Path.Combine(root.Path, BackupArchiveCryptoService.PortableEncryptedArchiveFileName), "project file");
+
+        Assert.Null(BackupArchiveCryptoService.FindEncryptedArchive(root.Path));
+    }
+
+    [Fact]
+    public void DecryptPortableZip_WithTruncatedArchive_PreservesExistingOutput()
+    {
+        using var root = new TempDirectory();
+        string backupFolder = BackupArchiveTestFactory.CreatePlainBackupFolder(root.Path);
+        string encryptedArchive = BackupArchiveCryptoService.EncryptArchiveInPlace(backupFolder, "fixture password",
+            new BackupEncryptionConfig { Format = BackupProtectionFormat.PortableZipAes }).EncryptedArchivePath;
+        using (var stream = File.OpenWrite(encryptedArchive))
+            stream.SetLength(stream.Length / 2);
+
+        string output = Path.Combine(root.Path, "existing.zip");
+        File.WriteAllText(output, "keep this file");
+
+        Assert.Throws<InvalidOperationException>(() => BackupArchiveCryptoService.DecryptArchiveToPlainZip(
+            backupFolder, "fixture password", output));
+        Assert.Equal("keep this file", File.ReadAllText(output));
+        Assert.Empty(Directory.GetFiles(root.Path, "existing.zip.*.tmp"));
+    }
+
+    [Fact]
     public void EncryptArchiveInPlace_WritesEncryptedArtifact_AndRemovesPlainArchive()
     {
         using var root = new TempDirectory();

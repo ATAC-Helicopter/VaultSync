@@ -8,7 +8,24 @@ namespace VaultSync.Core.Config
     {
         // -------- General --------
 
-        public string? ProjectsRoot { get; set; } = string.Empty;
+        private string? _legacyRoot = string.Empty;
+
+        // A missing list retains legacy discovery. An empty list explicitly disables it.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ProjectRootConfig>? ProjectRoots { get; set; }
+        public long ProjectRootsRevision { get; set; }
+
+        public string? ProjectsRoot
+        {
+            get => ProjectRoots is null ? _legacyRoot :
+                ProjectRoots.FirstOrDefault(r => r is { Enabled: true, IsDefault: true })?.Path ?? string.Empty;
+            set => _legacyRoot = value;
+        }
+
+        public IReadOnlyList<ProjectRootConfig> GetProjectRoots() =>
+            ProjectRoots is not null ? ProjectRootConfig.Validate(ProjectRoots) :
+            string.IsNullOrWhiteSpace(_legacyRoot) ? [] : [ProjectRootConfig.Legacy(_legacyRoot)];
+
         public bool ResumeLastSession { get; set; } = true;
 
         [JsonPropertyName("AutoOpenLastProject")]
@@ -90,6 +107,7 @@ namespace VaultSync.Core.Config
             }
         }
         public bool   UseCompression        { get; set; } = false;
+        public BackupArchiveCompression ArchiveCompression { get; set; } = BackupArchiveCompression.Automatic;
         /// <summary>
         /// When true, rsync can use its delta-transfer algorithm on macOS/Linux.
         /// Windows backups (robocopy) are unaffected.
@@ -156,6 +174,7 @@ namespace VaultSync.Core.Config
     public sealed class BackupEncryptionConfig
     {
         public bool Enabled { get; set; } = false;
+        public BackupProtectionFormat Format { get; set; } = BackupProtectionFormat.VaultSync;
         /// <summary>
         /// Reference to secure-store entry; no plaintext password is persisted in config.
         /// </summary>

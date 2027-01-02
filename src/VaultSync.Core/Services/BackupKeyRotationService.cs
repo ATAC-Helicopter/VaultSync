@@ -21,9 +21,18 @@ public sealed class BackupKeyRotationService
     {
         ValidateRotationInputs(backupFolder, oldPassword, newPassword);
 
-        string sourceEncryptedPath = Path.Combine(backupFolder, BackupArchiveCryptoService.EncryptedArchiveFileName);
-        if (!File.Exists(sourceEncryptedPath))
+        string? sourceEncryptedPath = BackupArchiveCryptoService.FindEncryptedArchive(backupFolder);
+        if (sourceEncryptedPath is null || !File.Exists(sourceEncryptedPath))
             throw new FileNotFoundException("Encrypted backup artifact not found.", sourceEncryptedPath);
+
+        bool portableZip = Path.GetFileName(sourceEncryptedPath) == BackupArchiveCryptoService.PortableEncryptedArchiveFileName;
+        var rotationConfig = new BackupEncryptionConfig
+        {
+            Format = portableZip ? BackupProtectionFormat.PortableZipAes : BackupProtectionFormat.VaultSync,
+            Algorithm = targetConfig.Algorithm,
+            KdfProfile = targetConfig.KdfProfile,
+            KdfParamRef = targetConfig.KdfParamRef
+        };
 
         string stagingRoot = Path.Combine(Path.GetTempPath(), $"vaultsync-rotate-{Guid.NewGuid():N}");
         string stagingBackupFolder = Path.Combine(stagingRoot, "backup");
@@ -38,6 +47,7 @@ public sealed class BackupKeyRotationService
 
         try
         {
+            PrivateDataPermissions.EnsureDirectory(stagingRoot);
             Directory.CreateDirectory(stagingBackupFolder);
             string stagingPlainArchive = Path.Combine(stagingBackupFolder, BackupArchiveCryptoService.PlainArchiveFileName);
             BackupArchiveCryptoService.DecryptArchiveToPlainZip(backupFolder, oldPassword, stagingPlainArchive, ct);
@@ -45,15 +55,17 @@ public sealed class BackupKeyRotationService
             BackupArchiveCryptoService.EncryptionResult encryptionResult = BackupArchiveCryptoService.EncryptArchiveInPlace(
                 stagingBackupFolder,
                 newPassword,
-                targetConfig,
-                ct);
+                rotationConfig,
+                ct,
+                portableZip ? BackupArchiveCryptoService.ReadArchiveCompression(backupFolder) : BackupArchiveCompression.Automatic);
 
-            string stagedEncryptedPath = Path.Combine(stagingBackupFolder, BackupArchiveCryptoService.EncryptedArchiveFileName);
+            string stagedEncryptedPath = encryptionResult.EncryptedArchivePath;
             string stagedMetadataPath = Path.Combine(stagingBackupFolder, BackupArchiveCryptoService.MetadataFileName);
             if (!File.Exists(stagedEncryptedPath))
                 throw new InvalidOperationException("Staging rotation output is missing encrypted archive.");
 
             // Swap atomically with rollback safety: original files are restored on any write failure.
+            ct.ThrowIfCancellationRequested();
             File.Move(sourceEncryptedPath, rollbackEncryptedPath);
             movedEncryptedToRollback = true;
             if (File.Exists(sourceMetadataPath))
@@ -87,8 +99,6 @@ public sealed class BackupKeyRotationService
         }
         finally
         {
-            TryDeleteFile(rollbackEncryptedPath);
-            TryDeleteFile(rollbackMetadataPath);
             TryDeleteDirectory(stagingRoot);
         }
     }

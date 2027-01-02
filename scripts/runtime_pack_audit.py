@@ -47,9 +47,34 @@ def resolve_runtimeconfig(path_text: str, repo_root: Path) -> Path:
     return candidate
 
 
+def unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON member {key!r}")
+        result[key] = value
+    return result
+
+
+def reject_json_constant(value: str) -> None:
+    raise ValueError(f"nonstandard JSON constant {value}")
+
+
 def audit_runtimeconfig(path: Path, minimum: str) -> list[str]:
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
-    frameworks = data.get("runtimeOptions", {}).get("includedFrameworks", [])
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"),
+                          object_pairs_hook=unique_json_object,
+                          parse_constant=reject_json_constant)
+    except (ValueError, UnicodeError, OSError, RecursionError) as error:
+        return [f"{path}: invalid runtimeconfig: {error}"]
+    if not isinstance(data, dict):
+        return [f"{path}: invalid runtimeconfig: expected a JSON object"]
+    options = data.get("runtimeOptions")
+    if not isinstance(options, dict):
+        return [f"{path}: invalid runtimeconfig: runtimeOptions must be an object"]
+    if "framework" in options or "frameworks" in options:
+        return [f"{path}: framework-dependent metadata is not permitted in a self-contained runtimeconfig"]
+    frameworks = options.get("includedFrameworks", [])
     if not isinstance(frameworks, list) or not frameworks:
         return [f"{path}: self-contained Microsoft.NETCore.App metadata is missing"]
     errors: list[str] = []

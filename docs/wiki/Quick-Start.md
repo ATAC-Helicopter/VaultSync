@@ -5,11 +5,12 @@ every page, see [Guided tour](Guided-Tour.md).
 
 ![VaultSync onboarding while the Settings page remains interactive](../images/tour/onboarding-click-through.png)
 
-## 1) Set the projects root
+## 1) Set project locations
 
-- Open **Settings**.
-- Set **Projects root** to the folder that contains your project folders.
-- This enables discovery; it does not automatically protect every child.
+- Open **Settings → General** and use **Add location** for each parent folder to scan.
+- In versions before 1.9.0, set **Projects root** instead.
+- Register the projects you want to protect from the discovery results.
+- See [Project locations](https://github.com/ATAC-Helicopter/VaultSync/blob/work/1.9-roadmap-realignment/docs/PROJECT_LOCATIONS.md) for ordering and source changes.
 
 ## 2) Choose a destination
 
@@ -47,12 +48,6 @@ every page, see [Guided tour](Guided-Tour.md).
 - Create a second point after a small change and use **Compare**.
 
 ![Recovery drill evidence for a tested restore point](../images/Recovery_Drill.png)
-
-## Verify with a safe practice run
-
-If this is your first backup, use the [Recovery Lab v1](Recovery-Lab.md) with disposable text files. It separates a read-only drill from a real restore to an independent target; do **not** restore into a real project to practice.
-
-For questions, bug reports and private help, see [Community and Support](../COMMUNITY.md). Discord is optional.
 
 ## Tips
 

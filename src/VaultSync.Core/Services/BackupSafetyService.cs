@@ -82,7 +82,32 @@ public static class BackupSafetyService
         var source = NormalizeDirectoryPath(projectRoot);
         var target = NormalizeDirectoryPath(backupRoot);
         EnsureSeparatedRoots(source, target);
-        EnsureSeparatedRoots(ResolveDirectoryAliases(source), ResolveDirectoryAliases(target));
+        source = ResolveDirectoryAliases(source);
+        target = ResolveDirectoryAliases(target);
+        EnsureSeparatedRoots(source, target);
+        EnsurePhysicalSeparation(source, target, new FilesystemIdentityService());
+        if (OperatingSystem.IsLinux() && LinuxProjectMount.Overlaps(source, target, LinuxProjectMount.Read()))
+            throw new InvalidOperationException("Unsafe backup destination: overlapping mounted directories.");
+    }
+
+    internal static void EnsurePhysicalSeparation(string source, string target, IFilesystemIdentityService identity)
+    {
+        // A bind mount need not be a reparse point. Walk past missing suffixes
+        // so an alias is caught before a new backup folder is created.
+        if (Contains(source, target) || Contains(target, source))
+            throw new InvalidOperationException("Unsafe backup destination: physical project and backup directories overlap.");
+
+        bool Contains(string root, string descendant)
+        {
+            if (identity.Observe(root) is not { } expected)
+                return false;
+            for (var current = new DirectoryInfo(descendant); current != null; current = current.Parent)
+            {
+                if (identity.Observe(current.FullName) == expected)
+                    return true;
+            }
+            return false;
+        }
     }
 
     private static void EnsureSeparatedRoots(string source, string target)

@@ -67,29 +67,23 @@ public sealed class DeferredSnapshotReferenceFreshnessTests
         Backup secondBackup = repo.GetBackupById(second.BackupId)!;
         Assert.NotEqual(firstBackup.SnapshotId, secondBackup.SnapshotId);
         FileEntry secondEntry = Assert.Single(repo.GetFilesForSnapshot(secondBackup.SnapshotId));
-        if (preHashReference)
-            Assert.Equal(editedHash, secondEntry.HashSha256);
-        else
-            Assert.True(string.IsNullOrWhiteSpace(secondEntry.HashSha256));
-
-        Assert.Equal(preHashReference ? 0 : 1,
-            await snapshots.HashMissingFilesAsync(project, secondBackup.SnapshotId));
+        // Both eager and previously deferred references must be established
+        // before publishing the backup, rather than from later live bytes.
+        Assert.Equal(editedHash, secondEntry.HashSha256);
+        Assert.Equal(0, await snapshots.HashMissingFilesAsync(project, secondBackup.SnapshotId));
         Assert.Equal(editedHash, Assert.Single(repo.GetFilesForSnapshot(secondBackup.SnapshotId)).HashSha256);
+
+        VerifyResult result = Assert.IsType<VerifyResult>(
+            await new VerifyService(repo, new HashService()).VerifyStoredBackupAsync(secondBackup, backups));
+        Assert.Equal(1, result.Checked);
+        Assert.Equal(1, result.Passed);
+        Assert.Empty(result.Failures);
 
         string stored = Path.IsPathFullyQualified(secondBackup.Path)
             ? secondBackup.Path : Path.Combine(backups, secondBackup.Path);
         string[] storedBefore = Observe(stored);
         await RestoreExecutionService.RestoreAsync(stored, target, null, [name], null, CancellationToken.None);
         Assert.Equal(edited, File.ReadAllBytes(Path.Combine(target, name)));
-
-        // 1.8.x verifies an extracted directory against the latest snapshot.
-        // For both storage modes, verify the independently restored bytes.
-        Assert.Equal(secondBackup.SnapshotId, repo.GetLatestSnapshot(project.Id)!.Id);
-        VerifyResult result = await new VerifyService(repo, new HashService())
-            .VerifyAsync(project, target, percent: 100, full: true);
-        Assert.Equal(1, result.Checked);
-        Assert.Equal(1, result.Passed);
-        Assert.Empty(result.Failures);
         Assert.Equal(currentSource, Observe(source));
         Assert.Equal(storedBefore, Observe(stored));
         Assert.Equal(originalHash, Assert.Single(repo.GetFilesForSnapshot(firstBackup.SnapshotId)).HashSha256);
