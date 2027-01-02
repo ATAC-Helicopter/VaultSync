@@ -19,6 +19,7 @@ using Xunit;
 
 namespace VaultSync.Core.Tests;
 
+[Collection(nameof(AvaloniaHeadlessCollection))]
 public sealed class ImportedProjectSelectionViewTests
 {
     [Fact]
