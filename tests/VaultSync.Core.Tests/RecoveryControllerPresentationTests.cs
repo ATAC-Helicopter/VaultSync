@@ -23,6 +23,11 @@ using Xunit;
 
 namespace VaultSync.Core.Tests;
 
+// Headless setup changes shared Avalonia dispatcher and compositor services.
+[CollectionDefinition(nameof(AvaloniaHeadlessCollection), DisableParallelization = true)]
+public sealed class AvaloniaHeadlessCollection { }
+
+[Collection(nameof(AvaloniaHeadlessCollection))]
 public sealed class RecoveryControllerPresentationTests
 {
     private static LinuxRecoveryResponses.Device Device() => new("fixture-disk", null, 8, 16, 1234432, 42, 512, 512,

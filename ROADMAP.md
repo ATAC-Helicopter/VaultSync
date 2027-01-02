@@ -1270,8 +1270,8 @@ Boot does not promise arbitrary database or application consistency.
 **Stable target:** 2027-03-26
 **Working branch:** `work/1.9-roadmap-realignment` (sole release PR #736)
 **Protected release identity:** `release/1.9.0`
-**Integration target:** `Dev`
-**Primary upgrade predecessor:** `1.8.10`; qualification pending
+**Stable integration target:** `Stable`
+**Installed upgrade and rollback predecessor:** Published `1.8.11`
 **Release contract:** [1.9.0 kickoff and gates](docs/RELEASE_1.9.0.md)
 **Tagline:** *Recover when the installed system cannot.*
 
@@ -1285,8 +1285,10 @@ owning releases.
 
 Updater owner-transfer compatibility from [PR #721](https://github.com/ATAC-Helicopter/VaultSync/pull/721)
 is staged for this release through [PR #722](https://github.com/ATAC-Helicopter/VaultSync/pull/722).
-It needs exact 1.8.9 upgrade and platform qualification before shipping; the
-repository must not transfer before a compatible release is adopted.
+The unpublished 1.9.0 desktop candidate passed installed upgrade and rollback
+from 1.8.11 on Windows x64, macOS Intel and Apple Silicon, and Debian x64 and
+ARM64. The repository must not transfer before a compatible release is adopted.
+[Candidate package receipts](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/53036089336).
 
 Installed-loop checkpoint (2026-11-10): source7ac4 completes product capture,
 export, graphical restore, full byte comparison and source-absent restored UEFI/
@@ -1302,6 +1304,8 @@ no support profile is promoted.
 - [ ] `BUG-19058` `P2` Restore tray icon registration on Windows and Linux. Issue #886.
 - [ ] `BUG-19062` `P2` Investigate tray idle CPU and memory on Linux. Issue #938.
     - Stop hidden destination animations, defer desktop pages until first use and reduce diagnostic wakeups in the tray. Verify the remaining reported CPU and memory behavior on the installed Wayland AppImage.
+- [ ] `BUG-19065` `P0` Size the offline disk inspection deadline for large images. Issue #950.
+- [ ] `BUG-19064` `P0` Wait for kernel graphics initialization before opening offline restoration. Issue #948.
 - [ ] `BUG-19063` `P1` Prevent exclusion matching timeouts during snapshot scans. Issue #943.
     - Preserve existing ignore matching semantics and qualify the fix through snapshot creation on the release candidate.
 - [ ] `BUG-19055` `P1` Verify stored ZIP payloads against their own snapshot after backup. Issue #876.
