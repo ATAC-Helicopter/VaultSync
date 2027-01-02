@@ -49,6 +49,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 ### Fixed
 
+- [BUG-19061] Keep a cancelled update check from clearing or replacing the update banner.
 - [BUG-19065] Allow large offline disk images enough time for the isolated verification pass.
 - [BUG-19064] Wait for the recovery display device before opening the offline restore wizard.
 - [BUG-19058] Register the tray icon with the desktop so VaultSync remains accessible when its window is closed.
@@ -80,6 +81,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 ### Security
 
+- [BUG-19061] Confine release manifest validation to a trusted workspace and require HTTPS for AppImage tooling redirects.
 - [VS-1902] Verify release provenance for manifests, packages and updater patches.
 - [VS-1997] Require serviced .NET runtimes and validate every framework included in release packages.
 - [VS-1997] Raise the bundled .NET 10 runtime floor to 10.0.16 and use SDK 10.0.405 for Microsoft’s December security fixes.

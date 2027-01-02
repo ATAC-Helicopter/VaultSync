@@ -143,6 +143,7 @@ namespace VaultSync.UI.Services
                 CurrentVersion = currentVersion?.Trim() ?? string.Empty
             };
             List<GitHubRelease> releases = await FetchReleasesAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (releases == null || releases.Count == 0)
             {
                 Console.WriteLine("[Update] No releases returned from GitHub.");
@@ -286,7 +287,8 @@ namespace VaultSync.UI.Services
             for (int page = 1; page <= MaxReleasePages; page++)
             {
                 string endpoint = $"{ReleasesEndpointBase}?per_page={ReleasesPerPage}&page={page}";
-                ReleasePageResult result = await FetchReleasePageAsync(endpoint, cancellationToken).ConfigureAwait(false);
+                ReleasePageResult result = await FetchReleasePageAsync(s_httpClient, endpoint, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (result.UseCache)
                     return GetCachedReleases();
 
@@ -322,7 +324,8 @@ namespace VaultSync.UI.Services
             }
         }
 
-        private static async Task<ReleasePageResult> FetchReleasePageAsync(
+        internal static async Task<ReleasePageResult> FetchReleasePageAsync(
+            HttpClient httpClient,
             string endpoint,
             CancellationToken cancellationToken)
         {
@@ -338,7 +341,7 @@ namespace VaultSync.UI.Services
                 if (!string.IsNullOrWhiteSpace(cachedEtag))
                     request.Headers.IfNoneMatch.ParseAdd(cachedEtag);
 
-                using HttpResponseMessage response = await s_httpClient
+                using HttpResponseMessage response = await httpClient
                     .SendAsync(request, cancellationToken)
                     .ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.NotModified)
@@ -352,7 +355,7 @@ namespace VaultSync.UI.Services
                     .ConfigureAwait(false);
                 return new ReleasePageResult(releases, response.Headers.ETag?.Tag, UseCache: false);
             }
-            catch
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 return new ReleasePageResult(null, null, UseCache: false);
             }
@@ -370,7 +373,7 @@ namespace VaultSync.UI.Services
             }
         }
 
-        private sealed record ReleasePageResult(List<GitHubRelease>? Releases, string? ETag, bool UseCache);
+        internal sealed record ReleasePageResult(List<GitHubRelease>? Releases, string? ETag, bool UseCache);
 
         internal static GitHubRelease? SelectStableCandidate(List<GitHubRelease> releases) =>
             releases

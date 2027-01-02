@@ -258,6 +258,9 @@ python3 scripts/release_manifest.py validate \
   --asset-root release-assets
 ```
 
+Manifest validation reads files inside the current directory by default. For
+artifacts staged elsewhere, use `--workspace` with the trusted staging directory.
+
 While supporting clients through 1.8.11, verify that the published release's
 public API target reads `Stable`. If GitHub still reports the draft's commit
 SHA after publication, check that the tag resolves to the qualified source,
