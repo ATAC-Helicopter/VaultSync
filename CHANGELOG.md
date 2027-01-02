@@ -15,6 +15,7 @@ See the [release contract](docs/RELEASE_1.9.0.md) for qualification and the [dev
 
 - [VS-1904] Capture Linux system disks offline and create verified recovery copies while preserving private originals.
 - [VS-1907] Browse recovery images and restore them through a graphical wizard with separate overwrite confirmation and disk read-back.
+- [VS-1909] Add an experimental [offline APFS image round trip](docs/APFS_OFFLINE_LAB.md) for disposable files only. System recovery remains unqualified.
 - [VS-1909] Qualify offline recovery for measured Linux ext4 and Windows NTFS GPT/UEFI virtual disks with 512-byte sectors.
 - [VS-1910] Open Disk Recovery from the sidebar or Recovery, see which image files are required before verification, and find the offline restore steps.
 - [VS-1910] Prepare a verified image selection in the desktop app for the offline restore wizard.

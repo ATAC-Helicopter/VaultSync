@@ -21,6 +21,9 @@ public static class Program
             return 0;
         }
 
+        if (args is ["apfs-offline", ..])
+            return await Commands.ApfsOfflineCommand.RunAsync(args);
+
         // Initialize logging (implemented in Utils/Log.cs)
         Log.Init();
 
