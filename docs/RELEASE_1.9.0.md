@@ -28,26 +28,27 @@ packages require protected review and a verified release asset inventory.
 See [the updater contract](UPDATER.md) and [What's New](WHATS_NEW.md) for the
 delivery paths and user-facing changes.
 
-## January recovery-media QA — 2027-01-01
+## January recovery-media QA — 2027-01-02
 
 The January Debian kernel and both recovery fixes were tested together from
 QA source `b38a0a41`. The medium SHA-256 was
 `2ccb59ee92d283317af5dcd258fb91e5b16bcb6944fa7c8f0ba6f469d989f514`.
-In the disposable Debian 13 GPT/UEFI ext4 VM, VaultSync captured and verified a
-3 GiB disk, restored and reread all bytes through the graphical workflow,
-and compared the full disk before a target-only cold boot and clean shutdown.
-[Debian run and receipt](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/53157786782).
+The disposable Debian 13 ext4 and Windows 10 LTSC NTFS x64 VMs used GPT/UEFI
+with 512-byte sectors. They both completed verified capture, graphical
+restore with separate console confirmation, full restored-disk readback,
+an identical whole-disk comparison before boot, target-only cold boot
+with new firmware variables, and a clean guest shutdown.
 
-The Windows LTSC x64 GPT/UEFI NTFS VM completed verified capture, 36 GiB of
-restore and readback, and an identical whole-disk comparison before boot.
-With new firmware variables and only the restored disk attached, Windows
-reached the desktop. The automated file marker did not appear after login.
-The fixture retry checks the file directly on the original NTFS image, then on
-the restored image before boot and after a clean guest shutdown. Its disk checks
-use only disposable raw images and work independently of login scripts. Final
-media, protected build and release acceptance remain under #497 and #736.
-[Windows restoration and desktop evidence](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/53156244161) ·
-[Windows NTFS file verification retry](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/53216291324).
+Debian restored 3 GiB and reported its saved fixture marker after boot.
+Windows restored 36 GiB and reached the desktop. The expected file digest
+matched on the original NTFS image, on the restored disk before boot, and
+on the restored disk after Windows shut down. Both Actions jobs passed.
+[Debian recovery receipt](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/53157786782) ·
+[Windows recovery receipt](https://github.com/ATAC-Helicopter/VaultSync/actions/runs/53216291324).
+
+Final media from the protected build, headless and physical qualification,
+and release acceptance remain under #497 and #736. These receipts record
+the disposable VM profiles and the QA medium identified above.
 
 ## Stable release gates — 2026-12-18
 
