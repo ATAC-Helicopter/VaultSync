@@ -518,34 +518,34 @@ namespace VaultSync.UI.ViewModels
                 DiagnosticsLogger.Record("Update check running.");
                 UpdateCheckEvaluation evaluation = await GitHubUpdateService.CheckForUpdateAsync(_currentVersionString, CurrentUpdateChannel, cancellationToken)
                     .ConfigureAwait(false);
-                PersistUpdateDiagnostics(evaluation.Diagnostics);
+                cancellationToken.ThrowIfCancellationRequested();
                 UpdateCheckResult? result = evaluation.Update;
-                if (result is null)
+                bool skipped = result is not null
+                    && !string.IsNullOrWhiteSpace(_config.Advanced.SkippedUpdateTag)
+                    && string.Equals(result.TagName, _config.Advanced.SkippedUpdateTag, StringComparison.OrdinalIgnoreCase);
+                if (result is null || skipped)
                 {
-                    Console.WriteLine("[Update] No update available.");
-                    RecordUpdateCheckSuccess();
-                    Dispatcher.UIThread.Post(ClearUpdateState);
+                    Console.WriteLine(result is null ? "[Update] No update available." : $"[Update] Update skipped: tag={result.TagName}.");
+                    PersistUpdateDiagnostics(evaluation.Diagnostics);
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        RecordUpdateCheckSuccess();
+                        ClearUpdateState();
+                    }, DispatcherPriority.Normal, cancellationToken);
                     return;
                 }
 
-                if (!string.IsNullOrWhiteSpace(_config.Advanced.SkippedUpdateTag)
-                    && string.Equals(result.TagName, _config.Advanced.SkippedUpdateTag, StringComparison.OrdinalIgnoreCase))
-                {
-                    Console.WriteLine($"[Update] Update skipped: tag={result.TagName}.");
-                    RecordUpdateCheckSuccess();
-                    Dispatcher.UIThread.Post(ClearUpdateState);
-                    return;
-                }
-
+                bool patchBlocked = false;
                 if (result.HasPatch)
                 {
                     PatchPreflightResult preflight = await PatchUpdateService.PreflightPatchAsync(result, _currentVersionString, cancellationToken)
                         .ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
                     result.Diagnostics.PatchPreflight = ToPatchPreflightDiagnostics(preflight, _currentVersionString);
-                    PersistUpdateDiagnostics(result.Diagnostics);
                     if (!preflight.Eligible)
                     {
-                        _patchBlocked = true;
+                        patchBlocked = true;
                         Console.WriteLine($"[Update] Patch preflight blocked: code={preflight.StatusCode}, installerFallback={preflight.RequiresInstaller}.");
                         DiagnosticsLogger.Record($"Patch preflight blocked: code={preflight.StatusCode}, installerFallback={preflight.RequiresInstaller}.");
                     }
@@ -556,20 +556,13 @@ namespace VaultSync.UI.ViewModels
                         diagnostics.Message = "Install directory is not writable by the current user; installer fallback is required.";
                         diagnostics.Eligible = false;
                         diagnostics.RequiresInstaller = true;
-                        PersistUpdateDiagnostics(result.Diagnostics);
-
-                        _patchBlocked = true;
+                        patchBlocked = true;
                         Console.WriteLine($"[Update] Patch preflight blocked: protected install requires installer fallback; installDir={AppContext.BaseDirectory}.");
                         DiagnosticsLogger.Record($"Patch preflight blocked: protected install requires installer fallback; installDir={AppContext.BaseDirectory}.");
-                    }
-                    else
-                    {
-                        _patchBlocked = false;
                     }
                 }
                 else
                 {
-                    _patchBlocked = false;
                     result.Diagnostics.PatchPreflight = new PatchPreflightDiagnostics
                     {
                         StatusCode = "no-patch-assets",
@@ -582,15 +575,21 @@ namespace VaultSync.UI.ViewModels
                         HasArchive = false,
                         HasInstaller = result.HasInstaller
                     };
-                    PersistUpdateDiagnostics(result.Diagnostics);
                 }
 
-                Console.WriteLine($"[Update] Update available: tag={result.TagName}, name={result.ReleaseName}, patch={result.HasPatch}, installer={result.HasInstaller}.");
-                RecordUpdateCheckSuccess();
-                DiagnosticsLogger.Record($"Update available: tag={result.TagName}, patch={result.HasPatch}, installer={result.HasInstaller}.");
-                Dispatcher.UIThread.Post(() => ApplyUpdateResult(result));
+                cancellationToken.ThrowIfCancellationRequested();
+                PersistUpdateDiagnostics(result.Diagnostics);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    _patchBlocked = patchBlocked;
+                    Console.WriteLine($"[Update] Update available: tag={result.TagName}, name={result.ReleaseName}, patch={result.HasPatch}, installer={result.HasInstaller}.");
+                    RecordUpdateCheckSuccess();
+                    DiagnosticsLogger.Record($"Update available: tag={result.TagName}, patch={result.HasPatch}, installer={result.HasInstaller}.");
+                    ApplyUpdateResult(result);
+                }, DispatcherPriority.Normal, cancellationToken);
             }
-            catch (OperationCanceledException)
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
             {
                 DiagnosticsLogger.Record("Update check cancelled.");
             }

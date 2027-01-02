@@ -361,6 +361,7 @@ if ($null -eq $release) {
             $release.assets | ConvertTo-Json -Depth 8 | Set-Content -Path $githubAssetsPath -Encoding utf8
             $pythonCommand = if (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" } else { "python" }
             & $pythonCommand scripts/release_manifest.py validate-published `
+                --workspace $manifestTempRoot `
                 --manifest (Join-Path $manifestTempRoot "vaultsync-release-manifest.json") `
                 --github-assets $githubAssetsPath
             $manifestMatchesPublishedAssets = ($LASTEXITCODE -eq 0)
