@@ -5,7 +5,7 @@ RUN set -eu; \
     test "$(dpkg --print-architecture)" = amd64; \
     printf '%s\n' \
       'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261228T000000Z/ trixie main' \
-      'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20261228T000000Z/ trixie-security main' \
+      'deb [check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20270101T120000Z/ trixie-security main' \
       > /etc/apt/sources.list.d/recovery.list; \
     printf '%s\n' 'Dir::Etc::sourcelist "/etc/apt/sources.list.d/recovery.list";' \
       'Dir::Etc::sourceparts "-";' 'Acquire::https::CaInfo "/run/build-ca.pem";' \
@@ -15,7 +15,7 @@ RUN set -eu; \
     cd /var/lib/apt/lists; \
     printf '%s\n' \
       'bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870  snapshot.debian.org_archive_debian_20261228T000000Z_dists_trixie_InRelease' \
-      '099cd533bd045ec9ded66f0c7371abaddc999ead1e2def018af6a7a4622c9867  snapshot.debian.org_archive_debian-security_20261228T000000Z_dists_trixie-security_InRelease' \
+      '5193b00230e89d1921c70756f6603678cc381c598be21af36505e1830d52c869  snapshot.debian.org_archive_debian-security_20270101T120000Z_dists_trixie-security_InRelease' \
       | sha256sum -c -; \
     DEBIAN_FRONTEND=noninteractive apt-get -y --with-new-pkgs --no-install-recommends upgrade; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \

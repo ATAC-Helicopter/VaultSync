@@ -11,7 +11,7 @@ internal static class LinuxImageInspectionSandbox
     internal static uint User => GetUser();
     internal static uint Group => GetGroup();
 
-    internal static void Enter(int peer)
+    internal static void Enter(int peer, ulong cpuSeconds)
     {
         if (!LinuxInventoryWorkerPeerChannel.Supported) throw new PlatformNotSupportedException();
         // Inspect trusted runtime descriptors while its installation is still
@@ -31,7 +31,7 @@ internal static class LinuxImageInspectionSandbox
         ValidateProcess(Environment.ProcessId,user,group,false);
         string status=File.ReadAllText("/proc/self/status");
         var limits=MemoryLimits(StatusKiB(status,"VmSize"),StatusKiB(status,"VmData"));
-        Limit(0,120); Limit(1,0); Limit(2,limits.Data); Limit(4,0); Limit(7,128); Limit(9,limits.Address);
+        Limit(0,cpuSeconds); Limit(1,0); Limit(2,limits.Data); Limit(4,0); Limit(7,128); Limit(9,limits.Address);
         var code=LinuxImageInspectionFilter.Build(Environment.ProcessId,peer);
         var pinned=GCHandle.Alloc(code,GCHandleType.Pinned);
         try

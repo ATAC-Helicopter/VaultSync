@@ -29,9 +29,12 @@ create a repository on an arbitrary GUI path, or format any disk.
 
 The source copy uses existing complete-image sealing, isolated inspection,
 readback and create-only publication. Existing images are never overwritten.
-The capture records the actual compiled version and source commit. Failure,
-cancellation and publication uncertainty remain distinct; a partial image is
-not a usable completed backup. Terminal statuses and empty-source/cancel states
+The read-only inspection worker sets its deadline from the validated payload
+length, with a two-minute floor and a 24-hour ceiling. GPT-only inspection
+retains its fixed deadline. A timed-out content inspection leaves the capture
+unverified and prevents export. A verified capture records the actual compiled
+version and source commit. Failure, cancellation and publication uncertainty
+remain distinct. A partial image is not a usable completed backup. Terminal statuses and empty-source/cancel states
 are translated in all19 maintained catalogs with the selected console culture.
 
 ## Durable result and host health
@@ -54,11 +57,14 @@ exception text, raw stderr, process identifiers or persistent identifiers. This
 is local technical evidence; it is not connected to product diagnostic sending.
 A diagnostic sink failure cannot replace the capture result.
 
-The worker wire format, empty-stderr requirement, inspection deadlines, image
-verification and publication barriers remain unchanged. The separate controller
-continues to use its existing startup diagnostic grammar. A refused or timed-out
-readback does not publish an image. These observations identify a failing stage;
-they do not establish its cause or qualify a recovery profile.
+The worker wire format, empty-stderr requirement and publication barriers stay
+in place. After the full-image request has been validated, the worker and parent
+allow elapsed time at 16 MiB per second with startup overhead and a 24-hour cap.
+The child retains a separate CPU ceiling calculated at 32 MiB per CPU second
+and capped at 12 hours. Both keep the 120-second floor. GPT-only inspection keeps
+its fixed limits. The child still retains its memory, descriptor, identity and
+system-call restrictions. A refused or timed-out readback does not publish an
+image.
 
 ## Image access and remaining integration
 
