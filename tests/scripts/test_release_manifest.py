@@ -1,9 +1,12 @@
 import copy
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -209,6 +212,60 @@ class ReleaseManifestTests(unittest.TestCase):
             self.assertEqual(first, output.read_bytes())
             payload = json.loads(first)
             self.assertNotIn(output.name, [asset["name"] for asset in payload["assets"]])
+
+    def test_cli_confines_inputs_to_the_selected_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            workspace = root / "workspace"
+            workspace.mkdir()
+            self.write_assets(workspace)
+            manifest = self.build(workspace)
+            manifest_path = release_manifest.write_manifest(workspace, manifest)
+            published_path = root / "github-assets.json"
+            published_path.write_text(json.dumps([
+                {
+                    "name": asset["name"],
+                    "size": asset["sizeBytes"],
+                    "digest": f"sha256:{asset['sha256']}",
+                    "url": asset["downloadUrl"],
+                }
+                for asset in manifest["assets"]
+            ]), encoding="utf-8")
+
+            validate = ["validate", "--manifest", str(manifest_path), "--asset-root", str(workspace)]
+            code, stderr = self.run_cli(workspace, validate)
+            self.assertEqual(0, code, stderr)
+
+            verify = ["validate-published", "--manifest", str(manifest_path), "--github-assets", str(published_path)]
+            code, stderr = self.run_cli(workspace, verify)
+            self.assertEqual(1, code)
+            self.assertIn("inside the workspace", stderr)
+
+            code, stderr = self.run_cli(workspace, verify + ["--workspace", str(root)])
+            self.assertEqual(0, code, stderr)
+
+    def test_cli_rejects_symbolic_link_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp).resolve()
+            self.write_assets(workspace)
+            manifest_path = release_manifest.write_manifest(workspace, self.build(workspace))
+            link = workspace / "manifest-link.json"
+            try:
+                link.symlink_to(manifest_path)
+            except OSError as error:
+                self.skipTest(f"Symlinks are unavailable: {error}")
+
+            code, stderr = self.run_cli(workspace, ["validate", "--manifest", str(link)])
+            self.assertEqual(1, code)
+            self.assertIn("must not be a symbolic link", stderr)
+
+    @staticmethod
+    def run_cli(workspace: Path, arguments: list[str]) -> tuple[int, str]:
+        stderr = io.StringIO()
+        with patch.object(Path, "cwd", return_value=workspace), patch("sys.argv", [str(MODULE_PATH), *arguments]):
+            with redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                code = release_manifest.main()
+        return code, stderr.getvalue()
 
 
 if __name__ == "__main__":

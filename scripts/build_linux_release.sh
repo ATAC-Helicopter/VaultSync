@@ -278,7 +278,7 @@ appdir="$(mktemp -d)"
 chmod 755 "$appdir"
 
 appimage_tool="${tool_dir}/appimagetool-x86_64.AppImage"
-curl -fsSL "$appimage_tool_url" -o "$appimage_tool"
+curl --proto '=https' --proto-redir '=https' -fsSL "$appimage_tool_url" -o "$appimage_tool"
 printf '%s  %s\n' "$appimage_tool_sha256" "$appimage_tool" | sha256sum --check --status || {
   echo "appimagetool SHA-256 verification failed." >&2
   exit 1
