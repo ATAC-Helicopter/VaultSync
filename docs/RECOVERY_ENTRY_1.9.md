@@ -55,6 +55,9 @@ This check does not alter installed admission or repair existing image permissio
 
 The fixed graphical display disables X11 idle blanking and DPMS so long-running
 recovery progress remains visible without keyboard or pointer input.
+The display unit waits up to 20 seconds for a primary DRM character device
+before starting Xorg. This covers slow kernel graphics initialization while
+keeping a missing display device a bounded startup failure.
 
 The experimental standalone Linux x64 disk boots through the removable UEFI
 path into a read-only ext4 root. Writable operating-system state lives in
@@ -74,6 +77,11 @@ The builder takes the explicitly selected scratch and export filesystem UUIDs
 from the operator. Check that they identify the dedicated, separate volumes
 and each occurs once among the attached disks. Prepare scratch and export
 ownership and permissions as documented in [offline capture](RECOVERY_CAPTURE_1.9.md).
+When reusing scratch after capture, allow for its retained original plus a
+full staged copy of the image being restored. Before starting restore, verify
+that scratch still has at least the full image capacity and space for filesystem
+overhead, metadata and the restore journal. The verified export copy occupies
+its own volume.
 Use a private directory with the trusted `installation/` from
 `scripts/stage_recovery_host.py`. For both operations on one medium, stage
 `installation/` in `capture` mode and `restore-installation/` in
