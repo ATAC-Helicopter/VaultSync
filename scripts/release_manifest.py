@@ -304,9 +304,9 @@ def validate_asset_entry(asset: object, release: dict[str, object], names: set[s
         matches = [candidate for candidate in root.rglob(name) if candidate.is_file()]
         if len(matches) != 1:
             raise ValueError(f"Release asset must resolve exactly once beneath the asset root: {name}")
-        path = matches[0].resolve(strict=True)
-        if not path.is_relative_to(root) or path.is_symlink() or not path.is_file():
-            raise ValueError(f"Release asset is outside the asset root: {name}")
+        path = require_workspace_path(matches[0], root)
+        if not path.is_file():
+            raise ValueError(f"Release asset is not a regular file: {name}")
         if path.stat().st_size != asset["sizeBytes"] or sha256_file(path) != asset["sha256"]:
             raise ValueError(f"Release asset bytes do not match the manifest: {name}")
 
@@ -345,6 +345,20 @@ def write_manifest(asset_root: Path, manifest: dict[str, object]) -> Path:
     return path
 
 
+def require_workspace_path(path: Path, workspace: Path) -> Path:
+    resolved = path.resolve(strict=True)
+    if path.is_symlink() or not resolved.is_relative_to(workspace):
+        raise ValueError(f"Release input must be inside the workspace and must not be a symbolic link: {path}")
+    return resolved
+
+
+def read_workspace_json(path: Path, workspace: Path) -> object:
+    resolved = require_workspace_path(path, workspace)
+    if not resolved.is_file():
+        raise ValueError(f"Release JSON input is not a regular file: {path}")
+    return json.loads(resolved.read_text(encoding="utf-8-sig"))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -363,9 +377,11 @@ def main() -> int:
     validate = subparsers.add_parser("validate")
     validate.add_argument("--manifest", type=Path, required=True)
     validate.add_argument("--asset-root", type=Path)
+    validate.add_argument("--workspace", type=Path, default=Path.cwd(), help="trusted directory containing the inputs")
     validate_published = subparsers.add_parser("validate-published")
     validate_published.add_argument("--manifest", type=Path, required=True)
     validate_published.add_argument("--github-assets", type=Path, required=True)
+    validate_published.add_argument("--workspace", type=Path, default=Path.cwd(), help="trusted directory containing the inputs")
     args = parser.parse_args()
 
     try:
@@ -388,15 +404,19 @@ def main() -> int:
             )
             written_path = write_manifest(asset_root, manifest)
             print(f"Wrote {written_path} with {len(manifest['assets'])} assets.")
-        elif args.command == "validate":
-            manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
-            validate_manifest(manifest, asset_root=args.asset_root)
-            print(f"Validated {args.manifest}.")
         else:
-            manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
-            published_assets = json.loads(args.github_assets.read_text(encoding="utf-8-sig"))
-            validate_published_assets(manifest, published_assets)
-            print(f"Validated published assets against {args.manifest}.")
+            workspace = args.workspace.resolve(strict=True)
+            if not workspace.is_dir():
+                raise ValueError(f"Release workspace is not a directory: {workspace}")
+            manifest = read_workspace_json(args.manifest, workspace)
+            if args.command == "validate":
+                asset_root = require_workspace_path(args.asset_root, workspace) if args.asset_root else None
+                validate_manifest(manifest, asset_root=asset_root)
+                print(f"Validated {args.manifest}.")
+            else:
+                published_assets = read_workspace_json(args.github_assets, workspace)
+                validate_published_assets(manifest, published_assets)
+                print(f"Validated published assets against {args.manifest}.")
         return 0
     except (OSError, ValueError) as error:
         print(f"Release manifest error: {error}", file=sys.stderr)
